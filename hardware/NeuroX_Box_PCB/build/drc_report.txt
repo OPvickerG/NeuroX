@@ -1,0 +1,10 @@
+** Drc report for /home/claude/NeuroX_repo/hardware/NeuroX_Box_PCB/NeuroX_Box_PCB.kicad_pcb **
+** Created on 2026-12-06 16:55:32 **
+
+** Found 0 DRC violations **
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** End of Report **

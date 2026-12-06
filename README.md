@@ -9,6 +9,16 @@
   It drives an RC car today. A slow, motorised wheelchair is next.
 </p>
 
+<p align="center">
+  <img src="docs/images/NeuroX_System_hero.png" alt="NeuroX HALO headset and box" height="360">
+  <img src="hardware/NeuroX_Box_v3/4_renders/assembled.png" alt="NeuroX box, assembled" height="360">
+</p>
+<p align="center">
+  <img src="hardware/NeuroX_Box_PCB/img/NeuroX_Box_PCB_top.png" alt="NeuroX box main board PCB" width="430">
+  <img src="hardware/NeuroX_Chair/img/real_overview.png" alt="NeuroX chair drive on the wheelchair wheel" width="430">
+</p>
+<p align="center"><sub>HALO headset + box · the box, assembled · the box main board (KiCad PCB) · the wheelchair drive</sub></p>
+
 ---
 
 ## Contents
@@ -160,9 +170,58 @@ Firmware **NeuroX_Final_Sender** (same lock as Pro-Safe, plus the anti-yawn chec
 | 1 | MT3608 boost module, **set to 5.1 V before connecting anything** |
 | 1 | LiPo 103450 (~2000 mAh) **with protection board** |
 | 1 | Passive or active buzzer (GPIO 13) |
-| — | Perfboard 68×50 mm, female headers, 3 × 100 kΩ + 1 × 150 kΩ, 100 nF, 100 µF |
+| 1 | **Main board PCB** 68×50 mm ([KiCad project](hardware/NeuroX_Box_PCB/)), or the same circuit on a 68×50 mm perfboard |
+| — | On the main board: 2 × 1×22 female sockets, headers 1×14 / 1×8 / 1×4 / 1×3 / 1×2, 1N5819, 3 × 100 kΩ + 1 × 150 kΩ, 100 nF, 100 µF |
 | — | Screws: 4 × M3×12 countersunk (lid), 8 × M2×6 (perfboard, screen clamp tabs), 8 × M2×10 (buttons). Full list for box + HALO: [`docs/NeuroX_Screw_List.xlsx`](docs/NeuroX_Screw_List.xlsx) |
 | — | 8 mm braided sleeve for the 2 pill cables; 4 steel discs 10 mm (for the magnetic dock) |
+
+### Box main board (PCB)
+
+![NeuroX box main board, top and bottom](hardware/NeuroX_Box_PCB/img/NeuroX_Box_PCB_top_bottom.png)
+
+The 68×50 mm perfboard as a real 2-layer board, all through-hole, made in KiCad: schematic, routed PCB and gerbers in [`hardware/NeuroX_Box_PCB/`](hardware/NeuroX_Box_PCB/). The ESP32-S3 DevKitC-1 plugs into two 1×22 sockets; the screen, buttons, buzzer, MPU-6050 and power come in on labelled headers. It fits the same 4 M2 standoffs in the box. DRC: 0 errors, 0 unconnected.
+
+![schematic](hardware/NeuroX_Box_PCB/img/NeuroX_Box_PCB_schematic.png)
+
+### Bill of materials
+
+Prices in USD (bought in India, converted). Same list as [`bom.csv`](bom.csv); the chair drive parts are in [`hardware/NeuroX_Chair/README.md`](hardware/NeuroX_Chair/README.md).
+
+| Item | Qty | Unit price (USD) | Total (USD) | Buy |
+|---|---:|---:|---:|---|
+| ESP32-S3 DevKitC-1 (N8R8) | 1 | 11.93 | 11.93 | [link](https://robocraze.com/products/7semi-esp32-s3-dev-boardc-1-n8r8-wifi-bluetooth-dual-usb-c-rgb-led) |
+| 2.8in SPI TFT touch screen 240x320 | 1 | 10.94 | 10.94 | [link](https://robocraze.com/products/2-8-inch-spi-tft-touchscreen-module-240-320-resolution) |
+| Tactile switch 12x12 mm 4-pin (pack of 5) | 1 | 0.39 | 0.39 | [link](https://www.electronicscomp.com/12x12x7mm-tactile-4-pin-push-button-switch-5-pieces-pack) |
+| KCD1 mini rocker switch (pack of 5) | 1 | 0.49 | 0.49 | [link](https://robocraze.com/products/rocker-switch-mini-on-off-spst-2-pin-kcd11) |
+| TP4056 USB-C charger with protection | 2 | 0.38 | 0.76 | [link](https://robocraze.com/products/tp4056-battery-charger-c-type-module-with-protection-1) |
+| LiPo 3.7V 2000mAh | 1 | 3.92 | 3.92 | [link](https://robocraze.com/products/witty-fox-2000mah-rechargeable-3-7v-lipo-battery) |
+| 5V active buzzer 12mm (bare) | 1 | 0.16 | 0.16 | [link](https://www.flyrobo.in/5v-active-electromagnetic-buzzer) |
+| MPU-6050 (GY-521) accel + gyro | 1 | 2.11 | 2.11 | [link](https://robocraze.com/products/mpu-6050-triple-axis-accelerometer-gyroscope-module) |
+| Perfboard / prototyping board | 1 | 0.31 | 0.31 | [link](https://robocraze.com/collections/prototyping-boards) |
+| 1N5819 Schottky diode (pack of 5) | 1 | 0.13 | 0.13 | [link](https://robocraze.com/products/1n5819-diode-pack-of-5) |
+| 100k resistor 1/4W (pack of 10) | 1 | 0.14 | 0.14 | [link](https://robocraze.com/products/100k-ohm-resistor) |
+| 150k resistor 1/4W | 1 | 0.14 | 0.14 | [link](https://robocraze.com/collections/resistors) |
+| 0.1uF 50V ceramic capacitor (pack of 10) | 1 | 0.18 | 0.18 | [link](https://robocraze.com/products/0-1-uf-50v-ceramic-capacitor) |
+| 100uF 25V electrolytic (pack of 5) | 1 | 0.24 | 0.24 | [link](https://robocraze.com/products/100uf-25v-electrolytic-capacitor-pack-of-5) |
+| 10uF 25V electrolytic capacitor | 2 | 0.06 | 0.12 | [link](https://robocraze.com/collections/capacitors) |
+| Female header 1x40 2.54mm | 2 | 0.27 | 0.54 | [link](https://robocraze.com/products/40x1-female-berg-strip) |
+| Male header 1x40 2.54mm | 1 | 0.07 | 0.07 | [link](https://robocraze.com/products/40x1-pin-2-54mm-pitch-male-berg-strip) |
+| Female-female jumper wires 20cm (40 pcs) | 1 | 0.83 | 0.83 | [link](https://robocraze.com/products/f2f-jumper-wires-20cm-40pcs) |
+| ESP32-C3 SuperMini | 1 | 3.05 | 3.05 | [link](https://robocraze.com/products/esp32-c3-mini-development-board-unsoldered) |
+| BioAmp EXG Pill kit (with cable + gel electrodes) | 2 | 28.11 | 56.22 | [link](https://store.upsidedownlabs.tech/product/bioamp-exg-pill/) |
+| LiPo 3.7V 1000mAh | 1 | 2.36 | 2.36 | [link](https://robocraze.com/products/3-7v-1000mah-li-ion-battery) |
+| Slide switch SPDT 3-pin | 1 | 0.11 | 0.11 | [link](https://robocraze.com/products/slide-switch-3-pin-2-way-spdt) |
+| M3x8 socket head bolt + nut set (12 pcs) | 1 | 0.38 | 0.38 | [link](https://robu.in/product/easymech-set-m3-x-8mm-socket-head-cap-allen-bolt-nut-12-pcs/) |
+| M3 self-tapping screws (pack of 10) | 4 | 0.42 | 1.68 | [link](https://thinkrobotics.com/collections/screws-and-nuts-online/products/self-tapping-screws) |
+| M2 self-tapping screws (pack of 10) | 2 | 0.42 | 0.84 | [link](https://thinkrobotics.com/collections/screws-and-nuts-online/products/self-tapping-screws) |
+| M4x16 bolt + nut | 1 | 0.08 | 0.08 | [link](https://robu.in/product-category/mechanical-parts-and-tools/nuts-bolts-and-spacers/socket-head-cap-screw-allen-bolt/) |
+| Heat shrink tube kit (530 pcs) | 1 | 2.87 | 2.87 | [link](https://robocraze.com/products/530-pcs-color-shrink-tube-wire-insulation-sleeve) |
+| Fevikwik gel (2 x 3 g) | 1 | 0.21 | 0.21 | [link](https://www.bigbasket.com/pd/1213331/pidilite-fevikwik-gel-2-x-3-g) |
+| Nylon cable ties 100mm (100 pcs) | 1 | 0.53 | 0.53 | [link](https://robu.in/product/nylon-cable-zip-ties-100mm-100pcs-bag-1-bag) |
+| EVA foam sheets 2mm A4 | 1 | 0.42 | 0.42 | [link](https://www.meesho.com/qatalitic-a4-eva-foam-sheet-10-different-colours-2mm-thickness-for-diy-art-craft-projects-decorations/p/1chtyh) |
+| Bambu Lab PLA Basic 1kg | 1 | 13.04 | 13.04 | [link](https://www.moglix.com/bambu-lab-1kg-175mm-pla-black-3d-printer-filament-with-spool/mp/msn75dql2ojv92) |
+| Box main board PCB, 2 layers, 68×50 mm (5 pcs, before shipping) | 1 | 2.00 | 2.00 | [JLCPCB](https://jlcpcb.com/) |
+| **Total** | | | **117.19** | |
 
 ### Receiver (RC car)
 
@@ -429,6 +488,8 @@ NeuroX/
 ├── hardware/
 │   ├── NeuroX_Box_v3/                box + printed buttons: 3MF · STEP · STL · renders · source
 │   │   └── extras/display_fitcheck/  screen-only fit check
+│   ├── NeuroX_Box_PCB/               box main board: KiCad schematic + PCB · gerbers · renders
+│   ├── NeuroX_Chair/                 wheelchair friction drive: 3MF · STL · renders · CadQuery source
 │   └── NeuroX_HALO_v3/               headset: 3MF · STEP · STL · renders · source
 ├── logo/                             svg · png · screen (boot image + neurox_boot.h)
 ├── docs/

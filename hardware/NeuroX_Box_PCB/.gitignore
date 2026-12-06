@@ -1,0 +1,6 @@
+build/*
+!build/drc_report.txt
+__pycache__/
+*-backups/
+*.kicad_prl
+fp-info-cache
