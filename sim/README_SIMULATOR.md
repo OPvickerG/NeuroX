@@ -59,6 +59,8 @@ Each person is built from the creator's measured face (blink size and shape, cle
 | `fast.py` | All groups in one go: `./build.sh ../firmware/NeuroX_Car_Sender/NeuroX_Car_Sender.ino car && python3 fast.py ./sim_car real,full,exact,days,tired,sweaty,rushed,everyone 100` |
 | `talk.py` | Unwanted moves while unlocked and talking, chewing, looking around, blinking or yawning. |
 | `faults.py`, `checks.py` | Pads falling off, mains hum, glitches, a slipping pad during calibration, broken saved data, keys, BOOT button, recording and replay. Both need a second build with `RELOCK_MS = 900000000`. |
+| `review2.py` | Cable bumps and jerks, clipped bites, calibration restarted half-way, 25 and 50 days of uptime |
+| `fuzz.py` | Random chaos with memory checks (build line inside the file) |
 | `chain.py` | Face → sender → lossy radio → car receiver → wheels. |
 
 Results: `docs/CAR_V14_TEST.md`.

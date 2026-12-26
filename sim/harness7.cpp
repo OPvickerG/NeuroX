@@ -18,8 +18,9 @@
 #include <random>
 #include <vector>
 static uint64_t g_us = 0;
-uint32_t micros(){ g_us += 17; return (uint32_t)g_us; }
-uint32_t millis(){ return (uint32_t)(g_us/1000); }
+static uint64_t g_t0us=0, TJ=0;   // TJUMP=n : during the first 10 s the clock runs through n x 71.6 min (as if the board had been on that long)
+static void jumpClock(){ static int k=0; if(TJ && k<8 && g_us>(uint64_t)((1.0+k*1.2)*1e6)){ const uint64_t part=(TJ*(k+1))/8-(TJ*k)/8; g_t0us+=part<<32; ++k; } } uint32_t micros(){ g_us += 17; return (uint32_t)(g_us+g_t0us); }
+uint32_t millis(){ jumpClock(); return (uint32_t)((g_us+g_t0us)/1000); }
 void delay(uint32_t ms){ g_us += (uint64_t)ms*1000; }
 HS Serial; WiFiC WiFi;
 struct Key{ double t; char c; bool sent; }; static std::vector<Key> keys;
@@ -55,7 +56,7 @@ static double emgSig(const double* f,const double* p,double t){ double v=0; for(
 static std::vector<Ev> evs;
 static double BR, BW, CV, CDUR=1.0;
 static double BT=1, TRA=0, TRF=5, TRE=0, NYS=0, NYF=3, MAINS=0, SPD=0, MA=120, YQE=60, YHE=80;
-struct Fault{ double t,d; char k; }; static std::vector<Fault> faults; static int OFFM=0;   // OFFM 0 stuck high, 1 stuck low, 2 big mains hum, 3 floating + hum
+struct Fault{ double t,d; char k; }; static std::vector<Fault> faults; static int OFFM=0; static double CLIPW=0.03;   // OFFM 0 stuck high, 1 stuck low, 2 big mains hum, 3 floating + hum
 static double gTf[10], gTp[10];
 // harness6: values read once (getenv on every sample is slow)
 static double pVN,pHN,pVDR,pHDR,pCDC,pSQDC,pSQLOBE,pCHV,pCTR,pCTT,pBZV,pBZH,pSQH,pBH, VOFF, HOFF, VLF, HLF, CPD, EVJ, CDJ, CDL, CDT, DWN;
@@ -98,9 +99,10 @@ static double vert(double t){
   return v<0?0:v>4095?4095:v;
 }
 static double faulty(double v,double t,char pad,char gl){
+  for(auto&f:faults) if(f.k==(pad=='o'?'N':'n') && t>=f.t && t<f.t+1.5){ const double x=t-f.t, a=fabs(f.d); v+= f.d>0? a*exp(-x/0.15) : a*exp(-x/0.2)*sin(2*M_PI*6*x); }   // cable jerk: jump that fades, or a swing
   for(auto&f:faults) if(t>=f.t && t<f.t+f.d){
     if(f.k==pad){ if(OFFM==0) v=4095; else if(OFFM==1) v=0; else if(OFFM==2) v=2048+3500*sin(2*M_PI*50*t); else v=1700+500*sin(2*M_PI*50*t)+120*emgSig(gTf,gTp,t)+300*sin(2*M_PI*0.7*t); }
-    if(f.k==gl) v+=450*emgSig(gTf,gTp,t); }
+    if(f.k==gl) v+=450*emgSig(gTf,gTp,t); if(f.k==(pad=='o'?'u':'U') && fmod(t-f.t,0.10)<CLIPW) v=4095; }
   return v<0?0:v>4095?4095:v; }
 static double horiz(double t){
   double v = HOFF + pHN*nH() + lfNext(lfH,HLF) + pHDR*(sin(2*M_PI*0.11*t+1.3)+0.6*sin(2*M_PI*0.37*t+0.4)+0.4*sin(2*M_PI*0.83*t+2.1));
@@ -145,7 +147,7 @@ static void addEvent(const std::string& it){          // one schedule item, e.g.
       else if (it[0]=='Y') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,14,d,0,{},{},{},{}}); }
       else if (it[0]=='P') { size_t c=it.find(':'); int pin=atoi(it.substr(1,c-1).c_str()); double d=atof(it.substr(c+1,at-c-1).c_str()); btns.push_back({t,d,pin}); }
       else if (it[0]=='K') keys.push_back({t,it[1],false});
-      else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
+      else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g'||it[0]=='u'||it[0]=='U'||it[0]=='n'||it[0]=='N') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
 }
 static void finishEvent(Ev& e){
   std::uniform_real_distribution<double> F(40.0,150.0), P(0.0,2*M_PI);
@@ -227,7 +229,7 @@ int main(){
   pCTR=env("CTR",0); pCTT=env("CTT",0.06); pBZV=env("BZV",0); pBZH=env("BZH",0); pSQH=env("SQH",0.25); pBH=env("BH",0.15);
   VOFF=env("VOFF",2048); HOFF=env("HOFF",2048); VLF=env("VLF",0); HLF=env("HLF",0); CPD=env("CPD",0); EVJ=env("EVJ",0); CDJ=env("CDJ",0); CDL=env("CDL",0); CDT=env("CDT",0.06); DWN=env("DWN",0);
   std::uniform_real_distribution<double> J(1.0-JIT,1.0+JIT);
-  tEnd=8.0+N*2.6+2.0; AGENT=getenv("AGENT")!=nullptr; OFFM=(int)env("OFFM",0); txRate=env("TXRATE",0);
+  tEnd=8.0+N*2.6+2.0; AGENT=getenv("AGENT")!=nullptr; OFFM=(int)env("OFFM",0); CLIPW=env("CLIPW",0.03); TJ=(uint64_t)env("TJUMP",0); txRate=env("TXRATE",0); g_t0us=(uint64_t)env("T0MS",0)*1000ULL;
   if (getenv("SCHED")) {                           // "B@t" blink, "C@t" clench, "K<c>@t" serial key
     std::string sc=getenv("SCHED"); size_t p=0; tEnd=0;
     while (p<sc.size()){ size_t q=sc.find(',',p); if(q==std::string::npos) q=sc.size(); std::string it=sc.substr(p,q-p); p=q+1;
@@ -248,7 +250,7 @@ int main(){
       else if (it[0]=='M') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,10,d,0,{},{},{},{}}); }
       else if (it[0]=='Y') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,14,d,0,{},{},{},{}}); }
       else if (it[0]=='P') { size_t c=it.find(':'); int pin=atoi(it.substr(1,c-1).c_str()); double d=atof(it.substr(c+1,at-c-1).c_str()); btns.push_back({t,d,pin}); }
-      else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
+      else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g'||it[0]=='u'||it[0]=='U'||it[0]=='n'||it[0]=='N') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
       else if (it[0]=='K') keys.push_back({t,it[1],false}); }
   } else {
     for (int i=0;i<N;i++){ double t=8.0+i*2.6; if (clench) evs.push_back(Ev{t,1,0,CE*J(gen),{},{},{},{}}); else evs.push_back(Ev{t,0,BA*J(gen),BE*J(gen),{},{},{},{}}); }

@@ -16,6 +16,8 @@ Only two boards: **ESP32-S3 + 2 BioAmp pills** on you, **ESP32 + L298N** on the 
 | GPIO 5 → IN3, GPIO 21 → IN4 | right motors |
 | ENA + ENB jumpers on, all GND together | L298N 5V → ESP32 VIN |
 
+**Tape the electrode cables down** (cheek, shirt collar). A pulled cable looks like a bite to the electronics.
+
 **Safety: while the electrodes are on you, power the S3 from a power bank, or from a laptop that is NOT plugged into its charger.**
 
 ## 2. Upload
@@ -25,7 +27,7 @@ Only two boards: **ESP32-S3 + 2 BioAmp pills** on you, **ESP32 + L298N** on the 
 | `firmware/NeuroX_Car_Sender/NeuroX_Car_Sender.ino` | ESP32S3 Dev Module |
 | `firmware/NeuroX_Car_Receiver/NeuroX_Car_Receiver.ino` | ESP32 Dev Module |
 
-**Upload both sketches: v14.1 only works with v14.1.** No extra library. Core esp32 2.0.17 and 3.0.7 are both checked with the real compiler.
+**The S3 sketch (v14.1 or newer) needs the car sketch v14.1 or newer.** No extra library. Core esp32 2.0.17 and 3.0.7 are both checked with the real compiler.
 Serial Monitor: 115200. If it stays empty on the S3, change *Tools → USB CDC On Boot*.
 
 ## 3. First test without electrodes
@@ -65,6 +67,8 @@ If an electrode comes off, the car stops and locks. Press it back on, then unloc
 | Problem | Do this |
 |---|---|
 | Normal blinks move the car | type `+` once or twice (it is saved, `0` = back to normal), or calibrate again with firmer blinks |
+| Car drives when you move your head | the temple cable moves: tape it down |
+| `ignored: the signal hit its limit (cable moved?)` | the same |
 | Your blinks are ignored | type `-`, or press the forehead pads on |
 | Clenches are ignored | type `j`, or move the temple pads onto the muscle that bulges when you bite |
 | `very noisy` / `muscle signal stays high` | press the pads on, new gel, unplug the charger |

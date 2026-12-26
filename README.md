@@ -485,7 +485,7 @@ The logo pack (`logo/`) has:
 NeuroX/
 ├── README.md
 ├── firmware/
-│   ├── NeuroX_Car_Sender/            ⭐ car, final: ESP32-S3 + 2 BioAmp pills only (v14.1)
+│   ├── NeuroX_Car_Sender/            ⭐ car, final: ESP32-S3 + 2 BioAmp pills only (v14.2)
 │   ├── NeuroX_Car_Receiver/          ⭐ car, final: ESP32 + L298N (v14.1)
 │   ├── NeuroX_Final_Sender/          box version (auto-calibration, lock, STOP / NEW)
 │   └── RC_Car_LR_Receiver/           older car receiver

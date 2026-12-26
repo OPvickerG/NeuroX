@@ -1,5 +1,7 @@
 # Car firmware v14: test results
 
+*v14.2 (27 Dec 2026): sender only, the car sketch stays v14.1. See "v14.2: second review" at the end.*
+
 *v14.1 (26 Dec 2026): driving is the same as v14.0, faults are handled much better. See "v14.1: outside review" below.*
 
 Sender `NeuroX_Car_Sender` (ESP32-S3 + 2 BioAmp pills) and receiver `NeuroX_Car_Receiver` (ESP32 + L298N).
@@ -104,3 +106,41 @@ Driving, 100 new sessions per row (200 people for the last), v14.0 → v14.1: re
 | F-12 usability | Real | Levels are saved; a short BOOT press skips calibration (battery swap); "NOT saved" is said clearly |
 | F-13 one file, RAM | Not changed | One file is easier to upload, RAM use is 28 %, and the simulator already tests the whole file |
 | F-14 small items | Mostly real | Fixed, except the light function: the review says it exists since core 3.0.0, it is 3.0.5, so the old check was right |
+
+## v14.2: second review
+
+A second review of v14.1 listed 12 points. Chaos tests of our own found three more problems, two of them worse than
+anything in the review. Tests: `sim/review2.py`, `sim/fuzz.py`.
+
+| Test | v14.1 | **v14.2** |
+|---|---|---|
+| **Found by us:** temple cable bumped while unlocked (80 bumps that hit the end of the range): unwanted moves | 80 | **2** |
+| **Found by us:** hard bite that throws the forehead signal off its end: still drives | 0 of 80 | **80 of 80** |
+| **Found by us:** strong pull on the forehead cable (jump of 1000 or more), read as a blink | 20 of 20 | **1 of 20** |
+| Cable moved during the clench step: measured bite strength, compared with a clean calibration | up to 3.9 x | **0.9 - 1.2 x** |
+| Calibration started again half-way, then skipped: saved values are back | 0 of 10 | **10 of 10** |
+| Board on for more than 24.9 days: commands right | 138 of 540 | **488 of 540** (normal: 493) |
+
+Chaos: 460 random sessions with gestures, keys, buttons, loose pads, cables, glitches, slow serial and clock overflows, with
+memory checking on: 0 crashes, 0 moves while locked, 0 moves that were too long.
+
+Driving is exactly the same as v14.1 in all 900 new sessions (real you 90.8 %, everything mixed 88.8 %, exact 96.2 %,
+other days 96.0 %, tired 93.6 %, sweaty 95.4 %, rushed 96.1 %, 200 people 91.4 %).
+
+| Point | Verdict | What was done |
+|---|---|---|
+| 01 last eye-step try | **Real**, small effect | Too few relaxed samples: the level comes from the "sit still" step. Too few squeeze samples: unlock by bite. |
+| 02 clips in the clench step | **Real** | That bite is asked again; clipped moments never count |
+| 03 race between the two cores | Real, tiny | Time stamp is read first |
+| 04 temple pad and forehead clench | **Real**, rare setup | The pad is needed for unlocking too |
+| 05 calibration restarted half-way | **Real** | The saved values are kept |
+| 06 own blink / clench levels after calibration | Not changed | It calibrates at every power-on, so resetting them would mean they are never kept. It now tells you when they are on (`0` = normal). |
+| 07 hidden bytes in the checksum | Harmless | The same bytes are saved and checked, so it can never fail. Made explicit anyway. |
+| 08 stuck-signal message | Real, small | Right name, always has an effect |
+| 09 two senders, one car | **Wrong** | The car already locks to the first sender it hears (`host_test/run.sh`, check 9). The review only saw the sender. |
+| 10 limits need real measurements | Right | Needs a recording from the real pills (key `x`) |
+| 11 light brightness over 127 | Real | Fixed |
+| 12 small items | Real | Wording, help text and the 24.9-day clock |
+
+Still open: a jerk on the temple cable that is big (about 0.8 V) but does not reach the end of the range looks like a
+bite and can give one short forward move. Taping the cables down is the best protection.
