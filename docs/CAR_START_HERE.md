@@ -25,7 +25,7 @@ Only two boards: **ESP32-S3 + 2 BioAmp pills** on you, **ESP32 + L298N** on the 
 | `firmware/NeuroX_Car_Sender/NeuroX_Car_Sender.ino` | ESP32S3 Dev Module |
 | `firmware/NeuroX_Car_Receiver/NeuroX_Car_Receiver.ino` | ESP32 Dev Module |
 
-No extra library. Core esp32 2.0.17 and 3.0.7 are both checked with the real compiler.
+**Upload both sketches: v14.1 only works with v14.1.** No extra library. Core esp32 2.0.17 and 3.0.7 are both checked with the real compiler.
 Serial Monitor: 115200. If it stays empty on the S3, change *Tools → USB CDC On Boot*.
 
 ## 3. First test without electrodes
@@ -44,6 +44,7 @@ Serial Monitor: 115200. If it stays empty on the S3, change *Tools → USB CDC O
 | **purple** (5×) | one bite, then relax |
 | **cyan** (2×) | close your eyes firmly, count to 4, open |
 | **red** | ready, but locked |
+| any color **blinking** | the car does not answer: off, too far, or the old sketch is on it |
 
 Close your eyes firmly for 3 s → **green** → drive. After 3 s without a command it locks again.
 
@@ -56,17 +57,21 @@ Close your eyes firmly for 3 s → **green** → drive. After 3 s without a comm
 
 **Blink clearly firmer than normal.** That is the biggest thing you can do for accuracy.
 BOOT button on the S3: short = stop + lock, hold 1.5 s = calibrate again.
+Battery swap? A short press during calibration skips it and uses your saved one.
+If an electrode comes off, the car stops and locks. Press it back on, then unlock again.
 
 ## 5. If something is wrong
 
 | Problem | Do this |
 |---|---|
-| Normal blinks move the car | type `+` once or twice, or calibrate again with firmer blinks |
+| Normal blinks move the car | type `+` once or twice (it is saved, `0` = back to normal), or calibrate again with firmer blinks |
 | Your blinks are ignored | type `-`, or press the forehead pads on |
 | Clenches are ignored | type `j`, or move the temple pads onto the muscle that bulges when you bite |
 | `very noisy` / `muscle signal stays high` | press the pads on, new gel, unplug the charger |
 | No RGB light | set `PIN_RGB` to 38 at the top of the sketch (some boards) |
 | Car stops by itself while driving | radio lost for 0.5 s: move closer, check the car battery |
+| `[STAT]` shows many % lost (exhibition hall) | set `ESPNOW_CHANNEL` to 6 or 11 at the top of BOTH sketches |
+| `[AUTO] waiting: ... electrode is off` | press that pad on; it goes on by itself |
 
 ## 6. Make it even more you
 

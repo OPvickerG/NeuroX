@@ -1,6 +1,6 @@
 /*
  * =============================================================================
- *  NeuroX_Car_Sender.ino  -  v14.0  -  ESP32-S3 + 2 x BioAmp EXG Pill -> RC car
+ *  NeuroX_Car_Sender.ino  -  v14.1  -  ESP32-S3 + 2 x BioAmp EXG Pill -> RC car
  *
  *  ONLY THIS HARDWARE: ESP32-S3 board, 2 BioAmp EXG Pills, electrodes.
  *  No screen, no buttons, no buzzer, no other sensor.
@@ -25,14 +25,17 @@
  *      PURPLE       clench once, then relax     (5 times)
  *      CYAN         close your eyes firmly, count to 4, open  (2 times)
  *      RED          ready but LOCKED
+ *      any color BLINKING = the car does not answer (off, too far, or old sketch on it)
  *    UNLOCK: close your eyes firmly for 3 s. GREEN = drive.
  *    3 s without a command -> LOCKED (red) again.
  *    BOOT button: short press = STOP + LOCK, hold 1.5 s = calibrate again.
+ *    During calibration a short press skips it and uses your saved calibration.
+ *    An electrode comes off -> the car stops and locks until it is back on.
  *
- *  The car runs NeuroX_Car_Receiver.ino (ESP32 Dev Module + L298N).
- *  Radio: ESP-NOW broadcast, channel 1, { 'N', 'X', cmd, seq },
- *         cmd = 'F' 'R' '<' '>' 'S'. Repeated every 80 ms; the car stops by
- *         itself when it hears nothing for 0.5 s.
+ *  The car runs NeuroX_Car_Receiver.ino v14.1 (ESP32 Dev Module + L298N).
+ *  Radio: ESP-NOW broadcast, { 'N', 'X', cmd, seq, 'C', check }, cmd = 'F' 'R' '<' '>' 'S'.
+ *         'C' = for the car only: the wheelchair ignores it. Repeated every 80 ms; the car
+ *         stops by itself when it hears nothing for 0.5 s, and it answers twice a second.
  *
  *  Arduino IDE: board "ESP32S3 Dev Module", core 2.0.x or 3.x, no extra library.
  *  Serial Monitor empty? Tools -> USB CDC On Boot: "Enabled" for the USB port,
@@ -40,7 +43,7 @@
  *
  *  KEYS (Serial Monitor): h help | a calibrate again | k skip calibration and use
  *    the saved one | o lock / unlock | f b l r test the car | s stop | [ ] turn
- *    time -/+ | + - blink harder / softer | j J clench softer / harder | p plotter
+ *    time -/+ | + - blink harder / softer | j J clench softer / harder | 0 both normal | p plotter
  *    x record the raw signal (to test and tune on your real signal later)
  * =============================================================================
  */
@@ -55,6 +58,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <stddef.h>
 #if __has_include(<esp_arduino_version.h>)
 #include <esp_arduino_version.h>
 #endif
@@ -72,19 +76,21 @@ static const uint8_t  PIN_BOOT           = 0;
 static const uint8_t  PIN_RGB            = 48;     // RGB light on the board (48 on most S3 boards, 38 on DevKitC-1 v1.1)
 static const uint8_t  PIN_BUZZER         = 13;     // optional
 static const uint8_t  RGB_LEVEL          = 24;     // brightness 0..255 (low = less electrical noise)
+static const uint8_t  ESPNOW_CHANNEL     = 1;      // crowded Wi-Fi (exhibition hall)? Use 6 or 11 here AND in the car sketch
 
 // =============================================================================
 // 2. RADIO (must match the car)
 // =============================================================================
-static const uint8_t  ESPNOW_CHANNEL     = 1;
 static const uint8_t  BROADCAST_MAC[6]   = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const uint32_t HEARTBEAT_MS       = 80;     // repeat the current command (car failsafe: 500 ms)
 static const uint32_t FAST_BEAT_MS       = 25;     // ... faster for the first 250 ms after a change
 static const uint32_t FAST_BEAT_SPAN     = 250;
 static const uint8_t  RADIO_REPEATS      = 2;      // a new command goes out 3 times, 4 ms apart
 static const int8_t   RADIO_TX_QDBM      = 60;     // 15 dBm
+static const uint32_t CAR_SILENT_MS      = 2000;   // no answer from the car for this long = not connected
 
-struct __attribute__((packed)) CarPacket { uint8_t magic0, magic1, cmd, seq; };
+struct __attribute__((packed)) CarPacket { uint8_t magic0, magic1, cmd, seq, device, check; };
+struct __attribute__((packed)) CarAnswer { uint8_t magic0, magic1, lossPct, cmd, tag0, tag1; };   // 'N' 'K' ... tag = last 2 bytes of this board's address
 
 // =============================================================================
 // 3. SIGNAL PROCESSING CONSTANTS
@@ -154,6 +160,7 @@ static const uint32_t BUSY_BEFORE_MS     = 650;    // the jaw must be quiet this
 static const uint32_t BUSY_RAMP_MS       = 170;    // a bite gets strong within this time (a yawn grows slowly)
 static const uint32_t TALK_QUIET_MS      = 1000;   // after talking / chewing the jaw must rest this long
 static const uint32_t BITE_LONG_MS       = 1700;   // longer = not a command
+static const uint32_t STUCK_MS           = 4500;   // jaw signal high this long = an electrode problem, not a bite
 static const uint32_t QUEUE_MAX_MS       = 1500;   // a command waiting for the previous move is dropped after this
 static const uint32_t COOLDOWN_MS        = 420;    // pause between two moves
 static const float    LEFT_GLANCE        = 1.8f;   // the same check for a double blink, with more room (it is decided sooner)
@@ -290,8 +297,9 @@ struct Profile {                                   // everything calibration lea
   float closeNeed;
   uint8_t closeOff, unlockBite;
   float biteLevel, biteAvg;                        // bite-and-hold unlock (only if the squeeze is too weak to see)
+  uint32_t check;                                  // checksum of everything before it
 };
-static const uint32_t PROFILE_MAGIC = 0x4E583134UL;  // "NX14"
+static const uint32_t PROFILE_MAGIC = 0x4E583135UL;  // "NX15"
 
 // =============================================================================
 // 6. STATE
@@ -311,6 +319,7 @@ static CalPhase calPhase = CAL_OFF;
 static bool onRail = false, satV = false, satH = false;
 static uint16_t satRunV = 0, clrRunV = 0, satRunH = 0, clrRunH = 0;
 static uint32_t deafUntilMs = 0;                   // clipped / just reset: no gestures
+static uint32_t clipVMs = 0, clipHMs = 0;          // last clipped sample
 
 static QTrack nzEye = {0, 0.75f, 0}, nzLvl = {0, 0.90f, 0}, nzV = {0, 0.5f, 0}, nzH = {0, 0.5f, 0};
 
@@ -371,17 +380,24 @@ static bool readyShown = false;
 static bool radioReady = false;
 static char radioCmd = 'S';
 static uint8_t radioBurst = 0, radioSeq = 0;
-static uint32_t radioChangeMs = 0, radioLastMs = 0, radioOk = 0, radioFail = 0;
+static uint32_t radioChangeMs = 0, radioLastMs = 0, radioSent = 0, radioFail = 0;
+static uint8_t myMac[6] = {0, 0, 0, 0, 0, 0};
+static volatile uint32_t carMs = 0;                // last answer from the car (written by the radio task)
+static volatile uint8_t carLoss = 0;
+static volatile bool carEver = false;
 
 // timing / serial
 static uint32_t nextTickUs = 0, tickFrac = 0, overruns = 0, statusMs = 0;
 static uint8_t txq[4096];
 static size_t txHead = 0, txTail = 0, txCount = 0;
 static bool plotter = false, recording = false;
+static uint32_t txLost = 0;
 
-static uint32_t nowMs() { return (uint32_t)millis(); }
+static uint32_t clockMs = 0;                       // read once per loop(): every part of one tick sees the same time
+static uint32_t nowMs() { return clockMs; }
 static bool before(uint32_t t) { return (int32_t)(t - nowMs()) > 0; }        // t is still in the future
 static uint32_t since(uint32_t t) { return (uint32_t)(nowMs() - t); }
+static void deafFor(uint32_t ms) { if ((int32_t)(deafUntilMs - nowMs() - ms) < 0) deafUntilMs = nowMs() + ms; }   // no gestures for this long (never shortens)
 
 // =============================================================================
 // 7. SERIAL (never blocks the sampler: text waits in RAM until the port takes it)
@@ -395,7 +411,7 @@ static void say(const char *fmt, ...) {
   va_end(a);
   if (n <= 0) return;
   if (n >= (int)sizeof(line)) { n = (int)sizeof(line) - 1; line[n - 1] = '\n'; }
-  if (txCount + (size_t)n > sizeof(txq)) return;
+  if (txCount + (size_t)n > sizeof(txq)) { ++txLost; return; }
   for (int i = 0; i < n; ++i) { txq[txHead] = (uint8_t)line[i]; txHead = (txHead + 1) % sizeof(txq); }
   txCount += (size_t)n;
 }
@@ -449,10 +465,11 @@ static const uint32_t BUZZ_HZ = 2048;                               // 8 x 256 H
 static const uint16_t *bzSeq = nullptr;
 static uint8_t bzLen = 0, bzIdx = 0;
 static uint32_t bzMs = 0, bzQuietMs = 0;
-static bool bzOn = false;
+static bool bzOn = false, bzReady = true;
 static const uint16_t BZ_GO[] = {120}, BZ_OK[] = {30}, BZ_TICK[] = {50}, BZ_LOCK[] = {450}, BZ_NO[] = {160, 110, 160},
                       BZ_OPEN[] = {80, 60, 80, 60, 260}, BZ_RELAX[] = {60, 80, 60};
 static void buzzOut(bool on) {
+  if (!bzReady) return;
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
   ledcWrite(PIN_BUZZER, on ? 128 : 0);
 #else
@@ -463,7 +480,7 @@ static void buzzOut(bool on) {
 }
 static void buzzInit() {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-  ledcAttach(PIN_BUZZER, BUZZ_HZ, 8);
+  bzReady = ledcAttach(PIN_BUZZER, BUZZ_HZ, 8);
 #else
   ledcSetup(2, BUZZ_HZ, 8);
   ledcAttachPin(PIN_BUZZER, 2);
@@ -483,6 +500,18 @@ static bool buzzing() { return bzOn || before(bzQuietMs); }
 // =============================================================================
 // 9. RADIO
 // =============================================================================
+static void onCarAnswer(const uint8_t *data, int len) {
+  if (len != (int)sizeof(CarAnswer) || data[0] != 'N' || data[1] != 'K' || data[4] != myMac[4] || data[5] != myMac[5]) return;
+  carLoss = data[2];
+  carMs = (uint32_t)millis();
+  carEver = true;
+}
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) { (void)info; onCarAnswer(data, len); }
+#else
+static void onRecv(const uint8_t *mac, const uint8_t *data, int len) { (void)mac; onCarAnswer(data, len); }
+#endif
+static bool carConnected() { return carEver && (uint32_t)((uint32_t)millis() - carMs) < CAR_SILENT_MS; }
 static void radioInit() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
@@ -497,6 +526,8 @@ static void radioInit() {
   peer.ifidx = WIFI_IF_STA;
   peer.encrypt = false;
   if (esp_now_add_peer(&peer) != ESP_OK) { say("[RADIO] ERROR: no broadcast peer - press the RST button\n"); return; }
+  esp_wifi_get_mac(WIFI_IF_STA, myMac);
+  esp_now_register_recv_cb(onRecv);
   radioReady = true;
   say("[RADIO] ESP-NOW ready on channel %u, this board is %s\n", (unsigned)ESPNOW_CHANNEL, WiFi.macAddress().c_str());
 }
@@ -506,10 +537,10 @@ static void radioService() {
   if (!radioReady) return;
   const uint32_t period = (since(radioChangeMs) < FAST_BEAT_SPAN) ? FAST_BEAT_MS : HEARTBEAT_MS;
   if (radioBurst == 0 && since(radioLastMs) < period) return;
-  CarPacket p = {'N', 'X', (uint8_t)radioCmd, radioSeq};
+  CarPacket p = {'N', 'X', (uint8_t)radioCmd, radioSeq, 'C', (uint8_t)(0x5A ^ (uint8_t)radioCmd ^ radioSeq ^ 'C')};
   if (esp_now_send(BROADCAST_MAC, (const uint8_t *)&p, sizeof(p)) != ESP_OK) { ++radioFail; return; }   // retried on the next tick
   ++radioSeq;
-  ++radioOk;
+  ++radioSent;
   if (radioBurst > 0) --radioBurst;
   radioLastMs = nowMs();
 }
@@ -560,16 +591,19 @@ static void moveService() {
 // 11. LEVELS (your calibration, never inside the resting noise)
 // =============================================================================
 static float eyeNoise() { return nzEye.n >= 512 ? nzEye.q : 0.0f; }
+static float glitchV = 0, glitchH = 0;              // temporary extra floor after a stuck muscle signal; fades within seconds
 static float jawNoise() {
-  if (nzV.n < 512) return 0.0f;
-  return me.jawSrc == SRC_TEMPLES ? nzH.q : me.jawSrc == SRC_FOREHEAD ? nzV.q : fmaxf(nzV.q, nzH.q);
+  const float v = fmaxf(nzV.n >= 512 ? nzV.q : 0.0f, glitchV), h = fmaxf(nzH.n >= 512 ? nzH.q : 0.0f, glitchH);
+  return me.jawSrc == SRC_TEMPLES ? h : me.jawSrc == SRC_FOREHEAD ? v : fmaxf(v, h);
 }
-static float jawNow() {
-  if (me.jawSrc == SRC_FOREHEAD || satH) return chV.jaw;
+static float jawNow() {                            // (with the temple pad off, driving is paused: see padFault)
+  if (me.jawSrc == SRC_FOREHEAD) return chV.jaw;
   if (me.jawSrc == SRC_TEMPLES) return chH.jaw;
   return fmaxf(chV.jaw, chH.jaw);
 }
 static float jawOnLevel() { return fmaxf(me.jawOn * jawGain, 2.2f * jawNoise() + 8.0f); }
+// An electrode this calibration needs is off: never guess with the other one, stop instead.
+static bool padFault() { return satV || (satH && (calPhase != CAL_OFF || me.jawSrc != SRC_FOREHEAD)); }
 // Your everyday blinks are measured all the time (while LOCKED every blink is one). The limit
 // for a command then sits between them and your firm calibration blinks.
 static float dailyRing[12];
@@ -673,7 +707,7 @@ static void onBlink(const Blink &b) {               // a complete blink, no jaw 
     softBlink = b;
     softHave = b.size >= quickNeed;
     ++cntSoft;
-    dailyAdd(b.size);
+    if (blinkGain <= 1.0f || b.size < need / blinkGain) dailyAdd(b.size);     // with '+' pressed, a firm blink that is only just too soft is not an everyday one
     say("[EYE  %8.2fs] soft blink %.0f (a command is %.0f+) - ignored\n", (double)nowMs() / 1000.0, (double)b.size, (double)need);
     return;
   }
@@ -747,7 +781,14 @@ static void busySample(float j, float on) {
   // a weak burst while a bite waits for its partner: speech
   if (pendKind == 2 && !busyHadBite && (int32_t)(busyOnMs - biteOffMs) > 150 && busyEndMs - busyOnMs >= 60) nowTalking();
 }
+static void glitchFade(float &g, float emg, float normal) {
+  if (g <= 0.0f) return;
+  if (emg < g) g += (emg - g) / 100.0f;            // follows the signal down in about 0.4 s
+  if (g < 1.3f * normal + 3.0f) g = 0.0f;
+}
 static void jawSample(float j) {
+  glitchFade(glitchH, chH.emg, nzH.q);
+  glitchFade(glitchV, chV.emg, nzV.q);
   const float on = jawOnLevel();
   busySample(j, on);
   if (biteIn || biteOnCnt >= JAW_HOT_N) { jawHotMs = nowMs(); jawHotEver = true; }
@@ -763,13 +804,15 @@ static void jawSample(float j) {
     return;
   }
   if (j > bitePeak) bitePeak = j;
-  if (since(biteOnMs) > 6000) {                     // nobody bites for 6 s: a loose electrode - learn it as noise
+  if (since(biteOnMs) > STUCK_MS) {                 // nobody bites this long: a loose or glitching electrode
     biteIn = false;
     biteOnCnt = 0;
-    nzH.q = fmaxf(nzH.q, 0.6f * chH.emg);
-    nzV.q = fmaxf(nzV.q, 0.6f * chV.emg);
+    const bool h = me.jawSrc != SRC_FOREHEAD && chH.emg > 0.6f * on, v = me.jawSrc != SRC_TEMPLES && chV.emg > 0.6f * on;
+    if (h) glitchH = 0.6f * chH.emg;                // only the channel that is stuck, and only for now
+    if (v) glitchV = 0.6f * chV.emg;
     if (pendKind == 2) { pendKind = 0; pendBites = 0; }
-    say("[WARN] the muscle signal stays high - press the temple electrodes on, or calibrate again (BOOT 1.5 s)\n");
+    say("[WARN] the %s signal stays high (%.0f, normal %.0f) - press those electrodes on, or calibrate again (BOOT 1.5 s)\n",
+        h ? "temple" : "forehead", (double)(h ? chH.emg : chV.emg), (double)(h ? nzH.q : nzV.q));
     return;
   }
   const float off = fmaxf(JAW_OFF_ON * on, JAW_OFF_PEAK * bitePeak);
@@ -812,7 +855,7 @@ static void eyeReset() {
 static void calBlink(const Blink &b, uint32_t peakN);
 
 static void blinkCandidate(const Blink &b) {
-  if (b.size < 0.4f * me.blinkSize) return;         // just the eye wandering
+  if (b.size < 0.4f * me.blinkSize * fminf(blinkGain, 1.0f)) return;         // just the eye wandering
   if (jawHotEver && (int32_t)(jawHotMs + BITE_BEFORE_MS - b.peakMs) > 0) return;                  // a bite moves the eye signal too
   if (biteEver && (uint32_t)(b.peakMs - biteOffMs) < BITE_REBOUND_MS) return;
   cand = b;
@@ -891,7 +934,7 @@ static void eyeSample(float v) {
     }
   }
   uint32_t fw = scaled(BLINK_FALL_MS) * FS_HZ / 1000UL;
-  if (fw > RING - 20) fw = RING - 20;
+  if (fw > RING - 60) fw = RING - 60;               // calBlink() also looks 38 samples before the peak
   if (zOpen && sampleIndex - zPkN >= fw) blinkMeasured();
   if (candHave && since(cand.peakMs) >= BLINK_COMMIT_MS) {
     candHave = false;
@@ -911,17 +954,17 @@ static float pct(float *v, uint16_t n, float f) {
   return v[k];
 }
 static void noiseSample() {
-  if (satV || onRail) return;
+  if (padFault() || onRail || since(clipHMs) < 300 || before(deafUntilMs)) return;
   if (calPhase == CAL_REST) {
     if (since(calMs) < 1000 || restN >= 520 || (restN == 0 && calmRun < 40 && since(calMs) < 4000)) return;
     restE[restN] = fabsf(chV.eye);
     restL[restN] = fabsf(chV.level - levelBase);
     restV[restN] = chV.emg;
-    restH[restN] = satH ? 0.0f : chH.emg;
+    restH[restN] = chH.emg;
     ++restN;
     return;
   }
-  if (calPhase != CAL_OFF || calmRun < 256 || holdOn || lockState == LOCK_RELEASE || pendKind != 0) return;
+  if (calPhase != CAL_OFF || calmRun < 256 || holdOn || lockState == LOCK_RELEASE || pendKind != 0 || glitchH > 0.0f || glitchV > 0.0f) return;
   nzEye.add(fabsf(chV.eye));
   nzLvl.add(fabsf(chV.level - levelBase));
   nzV.add(chV.emg);
@@ -956,7 +999,12 @@ static void lockSample(float vE, float hE) {
   const float cn = me.closeNeed > 0.0f ? me.closeNeed : (me.closeOff ? 0.0f : 77.0f);
   if (!buzzing() && (cn <= 0.0f || fabsf(chV.eye) >= cn)) eyeMoveMs = nowMs();    // the lid moved
   if (calPhase != CAL_OFF || lockState == LOCK_ACTIVE) return;
-  const bool clip = satV || onRail;
+  if (padFault()) {                                 // without the temples a held bite looks like closed eyes: no unlocking
+    holdOn = holdTicked = false;
+    if (since(hintMs) >= 3000) { hintMs = nowMs(); say("[LOCK] %s electrode is off - press it on first\n", satV ? "forehead" : "temple"); }
+    return;
+  }
+  const bool clip = onRail;
   const float need = unlockNeed(), keep = 0.8f * need;
   const bool eyes = !clip && vE > ((holdOn && closeSeen) ? keep : need) && lockV >= me.unlockRatio * lockH &&
                     (me.unlockHMax <= 0.0f || lockH < me.unlockHMax);
@@ -1026,7 +1074,7 @@ static void lockSample(float vE, float hE) {
 }
 static void lockService() {
   if (sysMode != MODE_RUN || calPhase != CAL_OFF) return;
-  if (!SAFETY_LOCK && lockState == LOCK_LOCKED) { lockOpen("lock is switched off", 500); return; }
+  if (!SAFETY_LOCK && lockState == LOCK_LOCKED && !padFault()) { lockOpen("lock is switched off", 500); return; }
   if (lockState == LOCK_LOCKED && !holdOn && since(reminderMs) >= 10000) {
     reminderMs = nowMs();
     say("[LOCK] still LOCKED - close your %s for 3 s\n", me.unlockBite ? "teeth firmly (bite and hold)" : "eyes firmly");
@@ -1039,7 +1087,7 @@ static void lockService() {
     say("[LOCK] READY - drive now\n");
     buzz(BZ_OK);
   }
-  if (!SAFETY_LOCK || moving || cooling || queued != MV_NONE || pendKind != 0 || biteIn || biteOnCnt || candHave) return;
+  if (!SAFETY_LOCK || moving || cooling || queued != MV_NONE || pendKind != 0 || biteIn || biteOnCnt || candHave || downHave) return;
   if (zOpen && zPk - zLo > 0.4f * me.blinkSize) return;                    // a blink is being measured
   if (since(lastCmdMs) >= RELOCK_MS) lockNow("no command for 3 s");
 }
@@ -1049,7 +1097,9 @@ static void lockService() {
 // =============================================================================
 static const uint8_t CAL_N = 5;
 static uint8_t calTry = 0, calGot = 0, calAsked = 0;
-static bool calWait = false, calWinOpen = false, calHave = false, calSaved = false;
+static bool calWait = false, calWinOpen = false, calHave = false, calSaved = false, calPaused = false;
+static uint32_t calPauseMs = 0;
+static uint8_t sqTry = 0, sqSlips = 0;
 static uint32_t calPromptMs = 0, calNextMs = 0, calCandMs = 0, readyMs = 0;
 static Blink calBest, calB[CAL_N];
 static float calScore = 0;
@@ -1081,7 +1131,7 @@ static void calBegin() {
   say("[AUTO] sit still, eyes open, jaw relaxed ...\n");
 }
 static void calStart(const char *why) {
-  if (sysMode != MODE_RUN || satV) { calWait = true; readyMs = nowMs(); return; }
+  if (sysMode != MODE_RUN || satV || satH) { calWait = true; readyMs = nowMs(); return; }
   calWait = false;
   if (moving) stopAll();
   if (lockState != LOCK_LOCKED) lockNow("calibration");
@@ -1093,25 +1143,47 @@ static void calStart(const char *why) {
 }
 static void calCancel() {
   if (calPhase == CAL_OFF && !calWait) return;
-  calWait = false;
+  calWait = calPaused = false;
   if (calPhase != CAL_OFF) me = oldMe;
   calPhase = CAL_OFF;
   say("[AUTO] skipped - using %s\n", calibrated ? "your saved calibration" : "the factory settings");
   lockNow("start");
 }
+static uint32_t profileCheck(const Profile &p) {    // FNV-1a over all bytes before 'check'
+  const uint8_t *b = (const uint8_t *)&p;
+  uint32_t h = 2166136261UL;
+  for (size_t i = 0; i < offsetof(Profile, check); ++i) h = (h ^ b[i]) * 16777619UL;
+  return h;
+}
+static bool in(float v, float lo, float hi) { return isfinite(v) && v >= lo && v <= hi; }
+static bool profileOk(const Profile &p) {
+  return p.magic == PROFILE_MAGIC && p.check == profileCheck(p) && in(p.blinkSize, 20, 4000) && in(p.blinkFall, 20, 4000) &&
+         in(p.blinkPeak, 5, 4000) && in(p.blinkSpeed, 0.5f, 3) && in(p.jawOn, 5, 2000) && in(p.jawTypical, 5, 4000) &&
+         p.jawSrc <= SRC_BOTH && p.biteMs >= 30 && p.biteMs <= 4000 && in(p.unlockLevel, 5, 2000) && in(p.unlockRatio, 0, 100) &&
+         in(p.unlockHMax, 0, 4000) && in(p.unlockAvg, 0, 2000) && in(p.closeNeed, 0, 4000) && p.closeOff <= 1 && p.unlockBite <= 1 &&
+         in(p.biteLevel, 0, 4000) && in(p.biteAvg, 0, 4000);
+}
 static void calSave() {
-  if (prefs.begin("neurox14", false)) { prefs.putBytes("me", &me, sizeof(me)); prefs.end(); }
+  me.check = profileCheck(me);
+  bool ok = false;
+  if (prefs.begin("neurox14", false)) { ok = prefs.putBytes("me", &me, sizeof(me)) == sizeof(me); prefs.end(); }
+  if (!ok) say("[WARN] the calibration could not be saved - it works until you switch off\n");
 }
 static bool calLoad() {
   Profile p;
+  memset(&p, 0, sizeof(p));
   bool ok = false;
-  if (prefs.begin("neurox14", false)) {
+  if (prefs.begin("neurox14", true)) {              // read only (fails on a brand-new board: factory values)
     ok = prefs.getBytesLength("me") == sizeof(p) && prefs.getBytes("me", &p, sizeof(p)) == sizeof(p);
     turnMs = prefs.getUInt("turn", TURN_PULSE_MS);
+    blinkGain = (float)prefs.getUInt("bgain", 100) / 100.0f;
+    jawGain = (float)prefs.getUInt("jgain", 100) / 100.0f;
     prefs.end();
   }
   if (turnMs < 100 || turnMs > 1000) turnMs = TURN_PULSE_MS;
-  ok = ok && p.magic == PROFILE_MAGIC && p.blinkSize > 20.0f && p.blinkFall > 20.0f && p.blinkPeak > 5.0f && p.jawOn > 5.0f && p.blinkSpeed >= 0.5f && p.blinkSpeed <= 3.0f;
+  if (!in(blinkGain, 0.5f, 1.5f)) blinkGain = 1.0f;
+  if (!in(jawGain, 0.5f, 2.0f)) jawGain = 1.0f;
+  ok = ok && profileOk(p);
   if (ok) me = p;
   return ok;
 }
@@ -1128,7 +1200,7 @@ static void calDone(bool squeezeOk, bool good, bool usable) {
     me.unlockBite = squeezeOk ? 0 : 1;
     calibrated = true;
     if (good) calSave();
-    say("[AUTO] result: calibrated for you%s\n", good ? " (saved)" : ", but not perfect - check the electrodes if it misses you");
+    say("[AUTO] result: calibrated for you%s\n", good ? " (saved)" : ", but not perfect (NOT saved, only until you switch off) - check the electrodes if it misses you");
   } else if (calSaved) {
     me = oldMe;
     say("[AUTO] result: not clear - using your last good calibration\n");
@@ -1235,8 +1307,43 @@ static void calCloseWindow() {
   say("[AUTO] could not see your %s - check the electrodes\n", calPhase == CAL_BLINK ? "blinks" : "clenches");
   calDone(false, false, false);
 }
+// An electrode slips during calibration: wait until it is back, then repeat what it spoiled. Nothing
+// measured with a loose electrode gets into your levels.
+static void squeezeFinish();
+static void squeezeBegin() {
+  calPhase = CAL_SQUEEZE;
+  calMs = nowMs() + 1800;
+  sqRn = sqN = 0;
+  sqSec = 0xFF;
+  sqClose1 = sqClose2 = sqRestEye = 0.0f;
+  say("[AUTO] last step: relax, eyes open ...\n");
+}
+static bool calPause() {
+  if (satV || satH) {
+    if (!calPaused || since(calPauseMs) >= 4000) {
+      calPauseMs = nowMs();
+      say("[AUTO] waiting: the %s electrode is off - press it on (or press BOOT to use your saved calibration)\n", satV ? "forehead" : "temple");
+    }
+    if (calPhase != CAL_OFF && calWinOpen) { calWinOpen = false; if (calAsked > 0) --calAsked; }
+    calPaused = true;
+    lightCueUntilMs = nowMs();
+    return true;
+  }
+  if (calPaused && before(deafUntilMs)) return true;
+  if (!calPaused) return false;
+  calPaused = false;
+  say("[AUTO] good, going on\n");
+  if (calPhase == CAL_REST) { calMs = nowMs(); restN = 0; }
+  if (calPhase == CAL_BLINK || calPhase == CAL_CLENCH) calNextMs = nowMs() + 1000;
+  if (calPhase == CAL_SQUEEZE) {
+    if (++sqSlips <= 3) squeezeBegin();
+    else { say("[AUTO] the signal keeps cutting out while you squeeze - unlocking by bite instead\n"); sqN = 0; squeezeFinish(); return true; }
+  }
+  return false;
+}
 static void calSample() {
-  if (calWait && since(readyMs) >= 800 && !satV) { calStart("power-on"); return; }
+  if ((calWait && since(readyMs) >= 800) || calPhase != CAL_OFF) { if (calPause()) return; }
+  if (calWait && since(readyMs) >= 800) { calStart("power-on"); return; }
   if (calPhase == CAL_REST) {
     if (restN < 520 && since(calMs) < 7000) return;
     if (restN >= 256) {
@@ -1272,7 +1379,7 @@ static void calSample() {
     if (open >= 2600 && !zOpen) calCloseWindow();
     return;
   }
-  if (winN < 900) { winV[winN] = chV.jaw; winH[winN] = satH ? 0.0f : chH.jaw; ++winN; }
+  if (winN < 900) { winV[winN] = chV.jaw; winH[winN] = chH.jaw; ++winN; }
   float pkV = 0.0f, pkH = 0.0f;
   if ((winN & 15u) == 0) {                          // bite over? (relaxed for 0.3 s)
     for (uint16_t i = 0; i < winN; ++i) { pkV = fmaxf(pkV, winV[i]); pkH = fmaxf(pkH, winH[i]); }
@@ -1325,12 +1432,9 @@ static void calFinishGestures() {
   say("[AUTO] your blink: size %.0f, speed x%.1f | your clench: %.0f on %s, %u ms, starts at %.0f\n", (double)me.blinkSize,
       (double)me.blinkSpeed, (double)me.jawTypical, src[me.jawSrc], (unsigned)me.biteMs, (double)me.jawOn);
   if (!calApart) say("[AUTO] WARNING: your clench is hardly stronger than your blink - move the temple pads onto the muscle\n");
-  calPhase = CAL_SQUEEZE;
-  calMs = nowMs() + 1800;
-  sqRn = sqN = 0;
-  sqSec = 0xFF;
-  sqClose1 = sqClose2 = sqRestEye = 0.0f;
-  say("[AUTO] last step: relax, eyes open ...\n");
+  sqTry = 1;
+  sqSlips = 0;
+  squeezeBegin();
 }
 
 // ---- unlock squeeze: 3 s relax, 3 s closed, 3 s relax, 3 s closed ----
@@ -1348,8 +1452,9 @@ static void squeezeFinish() {
     calDone(false, good, usable);
     return;
   }
-  float level = fmaxf(fmaxf(fminf(0.7f * sv, 30.0f), 3.5f * restVq), 30.0f);
-  me.unlockLevel = fminf(level, 0.60f * sv);
+  // 30 is easy to hold for 3 s; more only if your forehead is noisy; never above 60 % of your squeeze.
+  // (A stronger squeeze does not make it harder to unlock: too gentle holds are caught by unlockAvg.)
+  me.unlockLevel = fminf(fmaxf(30.0f, 3.5f * restVq), 0.60f * sv);
   me.unlockAvg = 0.35f * sv;
   me.unlockRatio = (sr >= 1.6f * cR) ? fminf(3.0f * cR, sqrtf(sr * cR)) : 0.0f;              // a clench can never unlock
   const float shr = fmaxf(sh, 1.0f);
@@ -1361,16 +1466,17 @@ static void squeezeFinish() {
   calDone(true, good, usable);
 }
 static void squeezeSample() {
-  if (calPhase != CAL_SQUEEZE || before(calMs)) return;
+  if (calPhase != CAL_SQUEEZE || calPaused || before(calMs)) return;
+  const bool clean = !onRail && since(clipVMs) >= 150 && since(clipHMs) >= 150;     // clipped moments do not count
   const uint32_t t = since(calMs);
   const float a = fabsf(chV.eye);
-  if (!buzzing()) {
+  if (!buzzing() && clean) {
     if (t >= 2700 && t < 4800) sqClose1 = fmaxf(sqClose1, a);
     if (t >= 8700 && t < 10800) sqClose2 = fmaxf(sqClose2, a);
     if (t >= 1000 && t < 2700) sqRestEye = fmaxf(sqRestEye, a);
   }
-  if (t >= 1000 && t < 3000 && sqRn < 600) { sqRV[sqRn] = chV.emg; sqRH[sqRn] = chH.emg; ++sqRn; }
-  if (((t >= 3500 && t < 6000) || (t >= 9500 && t < 12000)) && sqN < 1300) {
+  if (clean && t >= 1000 && t < 3000 && sqRn < 600) { sqRV[sqRn] = chV.emg; sqRH[sqRn] = chH.emg; ++sqRn; }
+  if (clean && ((t >= 3500 && t < 6000) || (t >= 9500 && t < 12000)) && sqN < 1300) {
     sqV[sqN] = chV.emg;
     sqR[sqN] = lockV / fmaxf(lockH, 1.0f);
     sqH[sqN] = lockH;
@@ -1382,44 +1488,76 @@ static void squeezeSample() {
     if (s == 3 || s == 9) { say("[AUTO] CLOSE your eyes firmly, count to 4 (%u/2)\n", s == 3 ? 1u : 2u); cue(L_CLOSE, 3000); buzz(BZ_GO); }
     if (s == 6) { say("[AUTO] open your eyes, relax\n"); buzz(BZ_RELAX); }
   }
-  if (t >= 12000) { say("[AUTO] open your eyes, relax\n"); squeezeFinish(); }
+  if (t < 12000) return;
+  say("[AUTO] open your eyes, relax\n");
+  if ((sqRn < 300 || sqN < 770) && sqTry < 2) {     // less than 60 % clean signal: once more
+    ++sqTry;
+    say("[AUTO] the signal was cut too often - the eye step once more\n");
+    squeezeBegin();
+    return;
+  }
+  squeezeFinish();
 }
 
 // =============================================================================
 // 17. SAMPLE TICK (256 times per second)
 // =============================================================================
+static bool adcClipped = false;                    // at least 2 of the 4 readings were at the end of the ADC range
 static float readAdc(uint8_t pin) {
   uint32_t s = 0;
-  for (uint8_t i = 0; i < ADC_OVERSAMPLE; ++i) s += (uint32_t)analogRead(pin);
+  uint8_t c = 0;
+  for (uint8_t i = 0; i < ADC_OVERSAMPLE; ++i) {
+    const uint32_t v = (uint32_t)analogRead(pin);
+    s += v;
+    if ((float)v <= RAIL_LOW || (float)v >= RAIL_HIGH) ++c;
+  }
+  adcClipped = c >= 2;
   return (float)s / (float)ADC_OVERSAMPLE;
 }
-static void railCheck(float rawH, float rawV) {
-  onRail = rawV <= RAIL_LOW || rawV >= RAIL_HIGH;
-  if (onRail) {
-    clrRunV = 0;
-    if (satRunV < 60000) ++satRunV;
-    deafUntilMs = nowMs() + 600;
-    if (!satV && satRunV >= 32) { satV = true; clearPending(); say("[WARN] FOREHEAD electrode loose or off - driving paused\n"); if (moving) stopAll(); }
-  } else {
-    satRunV = 0;
-    if (clrRunV < 60000) ++clrRunV;
-    if (satV && clrRunV >= 128) { satV = false; chV.reset(); eyeReset(); levelBase = 0.0f; deafUntilMs = nowMs() + 2000; say("[INFO] forehead electrode is back\n"); }
+// Electrode off = the signal sits at the end of the range, or keeps hitting it (a loose wire picks up mains hum).
+// Every clipped sample counts 8, every clean one takes 1 off: 1/8 s stuck, or 0.3 s of strong hum, trips it.
+static bool railStep(bool clip, uint16_t &score, uint16_t &cleanRun, bool &off) {      // true = just changed
+  if (clip) { score = (uint16_t)(score < 500 ? score + 8 : 500); cleanRun = 0; }
+  else { if (score > 0) --score; if (cleanRun < 60000) ++cleanRun; }
+  if (!off && score >= 256) { off = true; return true; }
+  if (off && cleanRun >= 128) { off = false; score = 0; return true; }
+  return false;
+}
+static void padOff(const char *which) {             // an electrode that driving needs came off: stop at once, and lock
+  say("[WARN] %s electrode loose or off - STOP\n", which);
+  if (calPhase != CAL_OFF) return;
+  stopAll();
+  if (lockState != LOCK_LOCKED) lockNow("electrode off");
+}
+static void railCheck(bool clipH, bool clipV) {
+  onRail = clipV;
+  if (clipV) { clipVMs = nowMs(); deafFor(600); }
+  if (clipH) clipHMs = nowMs();
+  if (railStep(clipV, satRunV, clrRunV, satV)) {
+    if (satV) padOff("FOREHEAD");
+    else { chV.reset(); eyeReset(); levelBase = 0.0f; deafFor(2000); say("[INFO] forehead electrode is back\n"); }
   }
-  const bool rh = rawH <= RAIL_LOW || rawH >= RAIL_HIGH;
-  if (rh) {
-    clrRunH = 0;
-    if (satRunH < 60000) ++satRunH;
-    if (!satH && satRunH >= 32) { satH = true; say("[WARN] TEMPLE electrode loose or off\n"); }
-  } else {
-    satRunH = 0;
-    if (clrRunH < 60000) ++clrRunH;
-    if (satH && clrRunH >= 128) { satH = false; say("[INFO] temple electrode is back\n"); }
+  if (railStep(clipH, satRunH, clrRunH, satH)) {
+    if (satH && me.jawSrc != SRC_FOREHEAD) padOff("TEMPLE");
+    else if (satH) say("[WARN] TEMPLE electrode loose or off (not needed for your clench)\n");
+    else {                                          // back: old filter tails must not look like a bite
+      chH.reset();
+      if (me.jawSrc != SRC_FOREHEAD || calPhase != CAL_OFF) deafFor(800);
+      say("[INFO] temple electrode is back\n");
+    }
   }
 }
 static void onTick() {
-  const float rawH = readAdc(PIN_TEMPLES), rawV = readAdc(PIN_FOREHEAD);
+  const float rawH = readAdc(PIN_TEMPLES);
+  const bool clipH = adcClipped;
+  const float rawV = readAdc(PIN_FOREHEAD);
+  const bool clipV = adcClipped;
   ++sampleIndex;
-  if (recording) say("R%d,%d\n", (int)lroundf(rawV * ADC_OVERSAMPLE), (int)lroundf(rawH * ADC_OVERSAMPLE));
+  // R<sample number>,<forehead x4>,<temples x4>: a gap in the numbers = lines the serial port lost
+  if (recording) {
+    if (txCount + 640 < sizeof(txq)) say("R%u,%d,%d\n", (unsigned)(sampleIndex & 4095u), (int)lroundf(rawV * ADC_OVERSAMPLE), (int)lroundf(rawH * ADC_OVERSAMPLE));
+    else ++txLost;                                  // room is kept for messages, so the loss itself is always reported
+  }
   if (sysMode == MODE_BOOT) {
     if (++modeCount >= BOOT_SAMPLES) { sysMode = MODE_OFFSET; modeCount = 0; say("[START] measuring - sit still ...\n"); }
     return;
@@ -1433,6 +1571,9 @@ static void onTick() {
     chV.reset();
     say("[START] forehead level %.0f (moves %.0f), temple level %.0f (moves %.0f)\n", (double)chV.offset, sqrt(fmax(0.0, sum2V / modeCount - (double)chV.offset * chV.offset)),
         (double)chH.offset, sqrt(fmax(0.0, sum2H / modeCount - (double)chH.offset * chH.offset)));
+    const double flatV = sum2V / modeCount - (double)chV.offset * chV.offset, flatH = sum2H / modeCount - (double)chH.offset * chH.offset;
+    if (flatV < 1.0) say("[WARN] forehead pill: the signal is completely flat - check its power and OUT wire\n");
+    if (flatH < 1.0) say("[WARN] temple pill: the signal is completely flat - check its power and OUT wire\n");
     if (chV.offset < 100 || chV.offset > 3995) say("[WARN] forehead pill: no signal - check its wiring and electrodes\n");
     if (chH.offset < 100 || chH.offset > 3995) say("[WARN] temple pill: no signal - check its wiring and electrodes\n");
     sysMode = MODE_WARMUP;
@@ -1441,7 +1582,7 @@ static void onTick() {
   }
   chH.process(rawH);
   chV.process(rawV);
-  railCheck(rawH, rawV);
+  railCheck(clipH, clipV);
   if (sysMode == MODE_WARMUP) {
     if (++modeCount < WARM_SAMPLES) return;
     sysMode = MODE_RUN;
@@ -1452,7 +1593,7 @@ static void onTick() {
     if (!calWait) lockNow("start");
     return;
   }
-  if (satV || before(deafUntilMs)) { biteIn = false; biteOnCnt = 0; zOpen = false; candHave = false; downHave = false; calmRun = 0; vRing[sampleIndex % RING] = chV.eye; }
+  if (padFault() || before(deafUntilMs)) { biteIn = false; biteOnCnt = 0; zOpen = false; candHave = false; downHave = false; calmRun = 0; vRing[sampleIndex % RING] = chV.eye; }
   else {
     jawSample(jawNow());
     eyeSample(chV.eye);
@@ -1469,16 +1610,19 @@ static void onTick() {
 // 18. KEYS, BOOT BUTTON, STATUS
 // =============================================================================
 static void help() {
-  say("\n===== NeuroX Car Sender v14 (ESP32-S3 + 2 BioAmp pills) =====\n");
+  say("\n===== NeuroX Car Sender v14.1 (ESP32-S3 + 2 BioAmp pills) =====\n");
   say(" 1 clench = FORWARD | 2 clenches = RIGHT | 1 firm blink = REVERSE | 2 firm blinks = LEFT\n");
   say(" unlock: close your eyes firmly for 3 s | 3 s without a command = locked\n");
   say(" keys: a calibrate | k skip calibration | o lock/unlock | f b l r test the car | s stop\n");
-  say("       [ ] turn time (%lu ms) | + - blink harder/softer | j J clench softer/harder | p plotter | x record | h help\n", (unsigned long)turnMs);
+  say("       [ ] turn time (%lu ms) | + - blink harder/softer | j J clench softer/harder | 0 both normal | p plotter | x record | h help\n", (unsigned long)turnMs);
   say(" BOOT button: short = STOP + LOCK, hold 1.5 s = calibrate again\n\n");
 }
 static void testMove(Move m) {
   if (sysMode != MODE_RUN) return;
   say(moveStart(m) ? "[TEST] %s sent to the car\n" : "[TEST] %s: wait until the last move is over\n", moveName(m));
+}
+static void saveGain(const char *key, float g) {
+  if (prefs.begin("neurox14", false)) { prefs.putUInt(key, (uint32_t)lroundf(g * 100.0f)); prefs.end(); }
 }
 static void setTurn(uint32_t ms) {
   turnMs = ms < 100 ? 100 : ms > 1000 ? 1000 : ms;
@@ -1497,10 +1641,16 @@ static void onKey(char c) {
     case 's': case 'S': stopAll(); say("[STOP]\n"); break;
     case '[': setTurn(turnMs - 50); break;
     case ']': setTurn(turnMs + 50); break;
-    case '+': case '=': blinkGain = fminf(blinkGain + 0.05f, 1.5f); say("[SET] blink level x%.2f (blink harder)\n", (double)blinkGain); break;
-    case '-': blinkGain = fmaxf(blinkGain - 0.05f, 0.5f); say("[SET] blink level x%.2f (softer blinks count)\n", (double)blinkGain); break;
-    case 'j': jawGain = fmaxf(jawGain - 0.1f, 0.5f); say("[SET] clench level x%.1f (softer clenches count)\n", (double)jawGain); break;
-    case 'J': jawGain = fminf(jawGain + 0.1f, 2.0f); say("[SET] clench level x%.1f (clench harder)\n", (double)jawGain); break;
+    case '+': case '=': blinkGain = fminf(blinkGain + 0.05f, 1.5f); saveGain("bgain", blinkGain); say("[SET] blink level x%.2f (blink harder), saved\n", (double)blinkGain); break;
+    case '-': blinkGain = fmaxf(blinkGain - 0.05f, 0.5f); saveGain("bgain", blinkGain); say("[SET] blink level x%.2f (softer blinks count), saved\n", (double)blinkGain); break;
+    case 'j': jawGain = fmaxf(jawGain - 0.1f, 0.5f); saveGain("jgain", jawGain); say("[SET] clench level x%.1f (softer clenches count), saved\n", (double)jawGain); break;
+    case 'J': jawGain = fminf(jawGain + 0.1f, 2.0f); saveGain("jgain", jawGain); say("[SET] clench level x%.1f (clench harder), saved\n", (double)jawGain); break;
+    case '0':
+      blinkGain = jawGain = 1.0f;
+      saveGain("bgain", 1.0f);
+      saveGain("jgain", 1.0f);
+      say("[SET] blink and clench levels back to normal, saved\n");
+      break;
     case 'p': case 'P': plotter = !plotter; break;
     case 'x': case 'X':                             // raw signal for the simulator: 256 lines per second
       recording = !recording;
@@ -1519,18 +1669,31 @@ static void bootButton() {
   if (p && down && !done && since(t0) >= 1500) { done = true; calStart("BOOT button"); }
   if (!p && down) {
     down = false;
-    if (!done && since(t0) >= 40 && calPhase == CAL_OFF && sysMode == MODE_RUN) { stopAll(); lockNow("BOOT button"); }
+    if (done || since(t0) < 40 || sysMode != MODE_RUN) return;
+    if (calPhase != CAL_OFF || calWait) {           // calibrating: skip it (after a battery swap, say)
+      if (calibrated || calSaved) calCancel();
+      else say("[AUTO] no saved calibration yet - please do this one\n");
+    } else { stopAll(); lockNow("BOOT button"); }
   }
 }
 static void status() {
   if (since(statusMs) < 1000) return;
   statusMs = nowMs();
-  if (plotter || sysMode != MODE_RUN) return;
+  if (txLost > 0) {
+    const uint32_t n = txLost;
+    txLost = 0;
+    say("[WARN] the serial port was too slow: %lu lines lost\n", (unsigned long)n);
+  }
+  if (plotter || recording || sysMode != MODE_RUN) return;
+  // 'sent' only means the radio accepted it. What really arrives is counted by the car and reported back.
+  char car[32];
+  if (carConnected()) snprintf(car, sizeof(car), "car OK, %u %% lost", (unsigned)carLoss);
+  else snprintf(car, sizeof(car), "%s", carEver ? "CAR LOST" : "no car heard");
   static const char *const ls[] = {"LOCKED", "UNLOCKING", "ACTIVE"};
-  say("[STAT] %-9s eye %+4.0f jaw %3.0f/%.0f forehead %3.0f temples %3.0f | F%lu R%lu <%lu >%lu soft%lu talk%lu | radio '%c' ok%lu fail%lu late%lu%s%s\n",
+  say("[STAT] %-9s eye %+4.0f jaw %3.0f/%.0f forehead %3.0f temples %3.0f | F%lu R%lu <%lu >%lu soft%lu talk%lu | radio '%c' sent%lu fail%lu late%lu | %s%s%s\n",
       calPhase != CAL_OFF ? "CALIBRATE" : ls[lockState], (double)chV.eye, (double)jawNow(), (double)jawOnLevel(), (double)chV.emg, (double)chH.emg,
       (unsigned long)cntF, (unsigned long)cntR, (unsigned long)cntL, (unsigned long)cntT, (unsigned long)cntSoft, (unsigned long)cntTalk, radioCmd,
-      (unsigned long)radioOk, (unsigned long)radioFail, (unsigned long)overruns, satV ? " FOREHEAD-OFF" : "", satH ? " TEMPLES-OFF" : "");
+      (unsigned long)radioSent, (unsigned long)radioFail, (unsigned long)overruns, car, satV ? " FOREHEAD-OFF" : "", satH ? " TEMPLES-OFF" : "");
 }
 static void lightService() {
   Light l;
@@ -1540,6 +1703,7 @@ static void lightService() {
   else if (lockState == LOCK_ACTIVE) l = readyShown ? L_ACTIVE : L_HOLD;
   else if (lockState == LOCK_RELEASE || holdTicked) l = L_HOLD;
   else l = L_LOCKED;
+  if (sysMode == MODE_RUN && calPhase == CAL_OFF && !calWait && !carConnected() && (nowMs() % 1000UL) < 400) l = L_OFF;   // blinking = no car
   lightSet(l);
 }
 
@@ -1547,6 +1711,7 @@ static void lightService() {
 // 19. ARDUINO
 // =============================================================================
 void setup() {
+  clockMs = (uint32_t)millis();
   Serial.begin(115200);
   pinMode(PIN_BOOT, INPUT_PULLUP);
   analogReadResolution(12);
@@ -1573,6 +1738,7 @@ void setup() {
   statusMs = nowMs();
 }
 void loop() {
+  clockMs = (uint32_t)millis();
   const uint32_t us = (uint32_t)micros();
   const int32_t late = (int32_t)(us - nextTickUs);
   if (late >= 0) {

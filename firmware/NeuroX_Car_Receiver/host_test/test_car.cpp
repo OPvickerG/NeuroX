@@ -4,12 +4,14 @@
 #include "esp_now.h"
 #include <cstdlib>
 uint32_t g_ms = 0; int g_dig[64]; uint32_t g_duty[64]; bool g_attached[64]; HWSerial Serial; WiFiClass WiFi; EspClass ESP; esp_now_recv_cb_t g_recv = nullptr;
-void (*g_onPin)() = nullptr;
+void (*g_onPin)() = nullptr; void (*g_onSend)(const uint8_t *, int) = nullptr;
 #include "../NeuroX_Car_Receiver.ino"
 static int fails = 0, checks = 0; static uint8_t sq = 0;
 #define CHECK(c, ...) do { ++checks; if (!(c)) { ++fails; printf("  FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static uint8_t ME[6] = {1, 2, 3, 4, 5, 6}, OTHER[6] = {9, 9, 9, 9, 9, 9};
-static void pkt(char c, uint8_t *mac = ME) { uint8_t d[4] = {'N', 'X', (uint8_t)c, sq++}; esp_now_recv_info_t i = {mac}; g_recv(&i, d, 4); }
+static bool legacy = false;     // true = 4-byte packets of the older senders
+static void pkt(char c, uint8_t *mac = ME) { uint8_t d[6] = {'N', 'X', (uint8_t)c, sq, 'C', (uint8_t)(0x5A ^ c ^ sq ^ 'C')}; ++sq; esp_now_recv_info_t i = {mac}; g_recv(&i, d, legacy ? 4 : 6); }
+static int answers = 0; static uint8_t lastAns[6]; static void onSend(const uint8_t *d, int n) { if (n == 6) { ++answers; memcpy(lastAns, d, 6); } }
 static bool shoot = false; static uint32_t jumps = 0;
 static int lw() { return g_dig[19] - g_dig[18]; }      // left wheel: +1 forward, -1 back
 static int rw() { return g_dig[5] - g_dig[21]; }
@@ -21,7 +23,7 @@ static void step() { loop(); const char s = state(); if (s != prev) { if (prev !
 static void run(uint32_t ms, char send = 0, uint32_t every = 80, double loss = 0, uint8_t *mac = ME) {
   const uint32_t t0 = g_ms; uint32_t nx = g_ms; while (g_ms - t0 < ms) { if (send && (int32_t)(g_ms - nx) >= 0) { nx += every; if (rand() / (double)RAND_MAX >= loss) pkt(send, mac); else ++sq; } step(); } }
 int main() {
-  Serial.quiet = true; g_onPin = pinHook; setup();
+  Serial.quiet = true; g_onPin = pinHook; g_onSend = onSend; setup();
   printf("1 power-on: motors off\n"); run(1000); CHECK(state() == 'S', "moving at boot");
   printf("2 sender already sending F when the car starts: does not move\n"); run(1000, 'F'); CHECK(state() == 'S', "moved before an S");
   printf("3 every command drives the right pins\n"); run(300, 'S');
@@ -44,5 +46,8 @@ int main() {
   Serial.in.push_back('1'); run(20); Serial.in.push_back('f'); run(100); CHECK(state() == '<', "flip left: %c", state()); run(700); Serial.in.push_back('1'); Serial.in.push_back('3'); run(20); Serial.in.push_back('l'); run(100); CHECK(state() == '>', "swap sides: %c", state()); run(700);
   CHECK(Preferences::m()["set"] == 4, "not saved"); Serial.in.push_back('3'); run(20); run(300, 'S'); Serial.in.push_back('f'); run(100, 'S'); CHECK(state() == 'S', "test key worked while the sender is connected");
   printf("15 clock overflow after 49 days\n"); g_ms = 0xFFFFFF00u; portENTER_CRITICAL(&rxLock); rxMs = g_ms; portEXIT_CRITICAL(&rxLock); run(300, 'S'); run(300, 'F'); CHECK(state() == 'F', "no drive across the overflow"); run(700); CHECK(state() == 'S', "failsafe broken across the overflow");
+  printf("16 answers the sender twice a second, with its address tag and the real loss\n"); run(1000, 'S'); answers = 0; run(5000, 'S', 80, 0.3); CHECK(answers >= 9 && answers <= 11, "%d answers in 5 s", answers); CHECK(lastAns[0] == 'N' && lastAns[1] == 'K' && lastAns[4] == ME[4] && lastAns[5] == ME[5], "wrong answer"); CHECK(lastAns[2] > 0 && lastAns[2] < 80, "loss %u %%", lastAns[2]); run(1500); answers = 0; run(3000); CHECK(answers == 0, "answers without a sender");
+  printf("17 newer packets: wrong device or wrong check byte is refused, older 4-byte packets still work\n"); run(300, 'S'); { uint32_t b = rxBad; esp_now_recv_info_t i = {ME}; uint8_t w[6] = {'N', 'X', 'F', sq, 'W', (uint8_t)(0x5A ^ 'F' ^ sq ^ 'W')}, z[6] = {'N', 'X', 'F', sq, 'C', 0}; g_recv(&i, w, 6); g_recv(&i, z, 6); step(); step(); CHECK(rxBad == b + 2 && state() == 'S', "accepted"); }
+  legacy = true; run(300, 'S'); run(200, 'F'); CHECK(state() == 'F', "older sender does not drive"); run(200, 'S'); legacy = false; run(200, 'S');
   printf("\n%d checks, %d failed\n", checks, fails); return fails != 0;
 }

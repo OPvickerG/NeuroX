@@ -1,8 +1,9 @@
 /*
  * =============================================================================
- *  NeuroX_Car_Receiver.ino  -  v14.0  -  ESP32 Dev Module + L298N on the car
+ *  NeuroX_Car_Receiver.ino  -  v14.1  -  ESP32 Dev Module + L298N on the car
  *  Listens to NeuroX_Car_Sender.ino over ESP-NOW and drives the two motor sides.
- *  Also works with the older NeuroX_Final_Sender and the box (same packets).
+ *  Also works with the older NeuroX_Final_Sender and the box (their 4-byte packets).
+ *  Twice a second it answers the sender: "I hear you, x % of the packets are lost".
  *
  *  WIRING (same as before)
  *    GPIO 19 -> IN1, GPIO 18 -> IN2   left motors
@@ -43,14 +44,17 @@
 static const uint8_t  PIN_L1 = 19, PIN_L2 = 18;     // left motors  (IN1, IN2)
 static const uint8_t  PIN_R1 = 5,  PIN_R2 = 21;     // right motors (IN3, IN4)
 static const uint8_t  PIN_LED = 2;
-static const uint8_t  ESPNOW_CHANNEL = 1;           // same as the sender
+static const uint8_t  ESPNOW_CHANNEL = 1;           // same as the sender (crowded Wi-Fi? use 6 or 11 in BOTH sketches)
 static const uint32_t FAILSAFE_MS    = 500;
 static const uint32_t MAX_MOVE_MS    = 1500;
 static const uint32_t BRAKE_MS       = 150;
 static const uint32_t OWNER_MS       = 5000;
 static const uint32_t STATUS_MS      = 2000;
+static const uint32_t ANSWER_MS      = 500;
+static const uint8_t  BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-struct __attribute__((packed)) CarPacket { uint8_t magic0, magic1, cmd, seq; };
+struct __attribute__((packed)) CarPacket { uint8_t magic0, magic1, cmd, seq, device, check; };   // older senders: only the first 4
+struct __attribute__((packed)) CarAnswer { uint8_t magic0, magic1, lossPct, cmd, tag0, tag1; };
 
 // written by the radio task, read by loop(): always under the lock
 static portMUX_TYPE rxLock = portMUX_INITIALIZER_UNLOCKED;
@@ -63,7 +67,8 @@ static uint8_t  owner[6] = {0, 0, 0, 0, 0, 0};
 static Preferences prefs;
 static bool flipL = false, flipR = false, swapLR = false;
 static char nowCmd = 'S', lastDir = 'S';
-static uint32_t moveMs = 0, dirEndMs = 0, statusMs = 0, ledMs = 0, testUntilMs = 0;
+static uint32_t moveMs = 0, dirEndMs = 0, statusMs = 0, ledMs = 0, testUntilMs = 0, answerMs = 0, ansGood = 0, ansLost = 0;
+static bool canAnswer = false;
 static bool armed = false, stuck = false, linkUp = false, ledOn = false;
 static char testCmd = 'S';
 
@@ -103,10 +108,11 @@ static void drive(char want, uint32_t now) {
 // ---------------------------------------------------------------- radio (runs in the Wi-Fi task: short)
 static void onPacket(const uint8_t *mac, const uint8_t *data, int len) {
   const uint32_t now = (uint32_t)millis();
-  CarPacket p = {0, 0, 0, 0};
-  const bool sizeOk = len == (int)sizeof(p);
-  if (sizeOk) memcpy(&p, data, sizeof(p));
-  const bool ok = sizeOk && p.magic0 == 'N' && p.magic1 == 'X' && (isDir((char)p.cmd) || p.cmd == 'S');
+  CarPacket p = {0, 0, 0, 0, 0, 0};
+  const bool newer = len == (int)sizeof(p), older = len == 4;
+  if (newer || older) memcpy(&p, data, (size_t)len);
+  bool ok = (newer || older) && p.magic0 == 'N' && p.magic1 == 'X' && (isDir((char)p.cmd) || p.cmd == 'S');
+  if (newer) ok = ok && p.device == 'C' && p.check == (uint8_t)(0x5A ^ p.cmd ^ p.seq ^ 'C');
   portENTER_CRITICAL(&rxLock);
   if (!ok) rxBad = rxBad + 1;
   else if (rxEver && memcmp(owner, mac, 6) != 0 && (uint32_t)(now - rxMs) < OWNER_MS) rxOther = rxOther + 1;
@@ -156,7 +162,7 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n===== NeuroX Car Receiver v14 (ESP32 + L298N) =====");
+  Serial.println("\n===== NeuroX Car Receiver v14.1 (ESP32 + L298N) =====");
   if (esp_reset_reason() == ESP_RST_BROWNOUT)
     Serial.println("[WARN] the battery voltage dropped too far when the motors started (brownout) - charge it or use a stronger one");
   if (prefs.begin("nxcar", false)) {
@@ -174,6 +180,13 @@ void setup() {
     ESP.restart();
   }
   esp_now_register_recv_cb(onRecv);
+  esp_now_peer_info_t peer;
+  memset(&peer, 0, sizeof(peer));
+  memcpy(peer.peer_addr, BROADCAST_MAC, 6);
+  peer.channel = ESPNOW_CHANNEL;
+  peer.ifidx = WIFI_IF_STA;
+  peer.encrypt = false;
+  canAnswer = esp_now_add_peer(&peer) == ESP_OK;
   Serial.println("Keys: f b l r test a move | 1 flip left | 2 flip right | 3 swap sides | s stop");
   Serial.println("[LINK] waiting for the sender ...");
 }
@@ -183,6 +196,7 @@ void loop() {
   const bool ever = rxEver, stopSeen = rxStopSeen;
   const uint32_t last = rxMs, good = rxGood, bad = rxBad, lost = rxLost, other = rxOther;
   const char cmd = rxCmd;
+  const uint8_t tag0 = owner[4], tag1 = owner[5];
   portEXIT_CRITICAL(&rxLock);
   const uint32_t now = (uint32_t)millis();          // read AFTER the copy, so 'last' is never in the future
 
@@ -210,6 +224,15 @@ void loop() {
     Serial.println("[SAFE] one move lasted too long -> STOP");
   }
   drive(stuck ? 'S' : want, now);
+
+  if (canAnswer && fresh && (uint32_t)(now - answerMs) >= ANSWER_MS) {       // tell the sender what really arrives
+    const uint32_t g = good - ansGood, l = lost - ansLost;
+    answerMs = now;
+    ansGood = good;
+    ansLost = lost;
+    const CarAnswer a = {'N', 'K', (uint8_t)(g + l ? 100 * l / (g + l) : 0), (uint8_t)nowCmd, tag0, tag1};
+    esp_now_send(BROADCAST_MAC, (const uint8_t *)&a, sizeof(a));
+  }
 
   const uint32_t half = !linkUp ? 500 : isDir(nowCmd) ? 60 : 0;
   if (half == 0) { if (!ledOn) { ledOn = true; digitalWrite(PIN_LED, HIGH); } }

@@ -25,8 +25,11 @@ HS Serial; WiFiC WiFi;
 struct Key{ double t; char c; bool sent; }; static std::vector<Key> keys;
 int HS::available(){ for(auto&k:keys) if(!k.sent && g_us/1e6>=k.t) return 1; return 0; }
 int HS::read(){ for(auto&k:keys) if(!k.sent && g_us/1e6>=k.t){ k.sent=true; return k.c; } return -1; }
+static double txRoom=1e9, txT=0; static double txRate=0;   // TXRATE = bytes per second the serial port really takes (0 = endless)
+int HS::availableForWrite(){ if(txRate<=0) return 256; const double t=g_us/1e6; txRoom=std::min(256.0,(txT==0?256.0:txRoom)+(t-txT)*txRate); txT=t; return (int)txRoom; }
 static bool lineStart=true; static void agentLine(const std::string& l,double t); static bool AGENT=false; static std::string lineBuf;
 size_t HS::write(const uint8_t* d,size_t n){
+  if(txRate>0) txRoom-=n;
   if(AGENT){ static int show=getenv("SHOW")?1:0; for(size_t i=0;i<n;i++){ if(d[i]=='\n'){ if(show) printf("%9.3f| %s\n",g_us/1e6,lineBuf.c_str()); agentLine(lineBuf,g_us/1e6); lineBuf.clear(); } else lineBuf+=(char)d[i]; } return n; }
   static int ts=getenv("TSLOG")?1:0;
   if(!ts){ fwrite(d,1,n,stdout); return n; }
@@ -41,7 +44,7 @@ void ledcAttachPin(uint8_t, uint8_t){}
 void ledcWrite(uint8_t, uint32_t duty){ bool on=duty>0; if(on!=g_buzz && bzLog) fprintf(bzLog,"%.3f %d\n",g_us/1e6,(int)on); g_buzz=on; }
 static void agentPkt(char c,double t); static FILE* pktOut=nullptr; static char pktLast=0;
 esp_err_t esp_now_send(const uint8_t*,const uint8_t* d,size_t n){
-  if (pktOut && n==4) fprintf(pktOut,"%llu %c %u\n",(unsigned long long)g_us,(char)d[2],(unsigned)d[3]);
+  if (pktOut && n>=4) fprintf(pktOut,"%llu %c %u\n",(unsigned long long)g_us,(char)d[2],(unsigned)d[3]);
   agentPkt((char)d[2],g_us/1e6); (void)pktLast; return ESP_OK; }
 static double env(const char* k,double d){ const char* v=getenv(k); return v?atof(v):d; }
 static std::mt19937_64 gen((uint64_t)env("SEED",1));
@@ -52,6 +55,7 @@ static double emgSig(const double* f,const double* p,double t){ double v=0; for(
 static std::vector<Ev> evs;
 static double BR, BW, CV, CDUR=1.0;
 static double BT=1, TRA=0, TRF=5, TRE=0, NYS=0, NYF=3, MAINS=0, SPD=0, MA=120, YQE=60, YHE=80;
+struct Fault{ double t,d; char k; }; static std::vector<Fault> faults; static int OFFM=0;   // OFFM 0 stuck high, 1 stuck low, 2 big mains hum, 3 floating + hum
 static double gTf[10], gTp[10];
 // harness6: values read once (getenv on every sample is slow)
 static double pVN,pHN,pVDR,pHDR,pCDC,pSQDC,pSQLOBE,pCHV,pCTR,pCTT,pBZV,pBZH,pSQH,pBH, VOFF, HOFF, VLF, HLF, CPD, EVJ, CDJ, CDL, CDT, DWN;
@@ -93,6 +97,11 @@ static double vert(double t){
   if (TRE>0) v += TRE*std::max(0.0,sin(2*M_PI*TRF*t))*emgSig(gTf,gTp,t);
   return v<0?0:v>4095?4095:v;
 }
+static double faulty(double v,double t,char pad,char gl){
+  for(auto&f:faults) if(t>=f.t && t<f.t+f.d){
+    if(f.k==pad){ if(OFFM==0) v=4095; else if(OFFM==1) v=0; else if(OFFM==2) v=2048+3500*sin(2*M_PI*50*t); else v=1700+500*sin(2*M_PI*50*t)+120*emgSig(gTf,gTp,t)+300*sin(2*M_PI*0.7*t); }
+    if(f.k==gl) v+=450*emgSig(gTf,gTp,t); }
+  return v<0?0:v>4095?4095:v; }
 static double horiz(double t){
   double v = HOFF + pHN*nH() + lfNext(lfH,HLF) + pHDR*(sin(2*M_PI*0.11*t+1.3)+0.6*sin(2*M_PI*0.37*t+0.4)+0.4*sin(2*M_PI*0.83*t+2.1));
   for (auto&e:evs){ double x=t-e.t;
@@ -114,7 +123,7 @@ static double horiz(double t){
   return v<0?0:v>4095?4095:v;
 }
 static std::vector<std::pair<int,int>> rep; static bool repOn=false;   // REPLAY=file: a real recording (key x), lines R<V*4>,<H*4>
-int analogRead(uint8_t pin){ double t=g_us/1e6; if(repOn){ static size_t i=0; static int k=0; if(rep.empty()) return 2048; const auto& s=rep[std::min(i,rep.size()-1)]; const int v=pin==1?s.first:s.second, o=v/4+((k%4)<(v%4)?1:0); if(++k==8){ k=0; ++i; } return o; } return (int)lround(pin==1? vert(t) : horiz(t)); }
+int analogRead(uint8_t pin){ double t=g_us/1e6; if(repOn){ static size_t i=0; static int k=0; if(rep.empty()) return 2048; const auto& s=rep[std::min(i,rep.size()-1)]; const int v=pin==1?s.first:s.second, o=v/4+((k%4)<(v%4)?1:0); if(++k==8){ k=0; ++i; } return o; } return (int)lround(faults.empty()? (pin==1? vert(t) : horiz(t)) : pin==1? faulty(vert(t),t,'o','g') : faulty(horiz(t),t,'O','G')); }
 void setup(); void loop();
 static double tEnd=0;
 static void addEvent(const std::string& it){          // one schedule item, e.g. "B@12.3"
@@ -136,6 +145,7 @@ static void addEvent(const std::string& it){          // one schedule item, e.g.
       else if (it[0]=='Y') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,14,d,0,{},{},{},{}}); }
       else if (it[0]=='P') { size_t c=it.find(':'); int pin=atoi(it.substr(1,c-1).c_str()); double d=atof(it.substr(c+1,at-c-1).c_str()); btns.push_back({t,d,pin}); }
       else if (it[0]=='K') keys.push_back({t,it[1],false});
+      else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
 }
 static void finishEvent(Ev& e){
   std::uniform_real_distribution<double> F(40.0,150.0), P(0.0,2*M_PI);
@@ -217,7 +227,7 @@ int main(){
   pCTR=env("CTR",0); pCTT=env("CTT",0.06); pBZV=env("BZV",0); pBZH=env("BZH",0); pSQH=env("SQH",0.25); pBH=env("BH",0.15);
   VOFF=env("VOFF",2048); HOFF=env("HOFF",2048); VLF=env("VLF",0); HLF=env("HLF",0); CPD=env("CPD",0); EVJ=env("EVJ",0); CDJ=env("CDJ",0); CDL=env("CDL",0); CDT=env("CDT",0.06); DWN=env("DWN",0);
   std::uniform_real_distribution<double> J(1.0-JIT,1.0+JIT);
-  tEnd=8.0+N*2.6+2.0; AGENT=getenv("AGENT")!=nullptr;
+  tEnd=8.0+N*2.6+2.0; AGENT=getenv("AGENT")!=nullptr; OFFM=(int)env("OFFM",0); txRate=env("TXRATE",0);
   if (getenv("SCHED")) {                           // "B@t" blink, "C@t" clench, "K<c>@t" serial key
     std::string sc=getenv("SCHED"); size_t p=0; tEnd=0;
     while (p<sc.size()){ size_t q=sc.find(',',p); if(q==std::string::npos) q=sc.size(); std::string it=sc.substr(p,q-p); p=q+1;
@@ -238,6 +248,7 @@ int main(){
       else if (it[0]=='M') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,10,d,0,{},{},{},{}}); }
       else if (it[0]=='Y') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,14,d,0,{},{},{},{}}); }
       else if (it[0]=='P') { size_t c=it.find(':'); int pin=atoi(it.substr(1,c-1).c_str()); double d=atof(it.substr(c+1,at-c-1).c_str()); btns.push_back({t,d,pin}); }
+      else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
       else if (it[0]=='K') keys.push_back({t,it[1],false}); }
   } else {
     for (int i=0;i<N;i++){ double t=8.0+i*2.6; if (clench) evs.push_back(Ev{t,1,0,CE*J(gen),{},{},{},{}}); else evs.push_back(Ev{t,0,BA*J(gen),BE*J(gen),{},{},{},{}}); }
@@ -264,7 +275,7 @@ int main(){
   if (getenv("PREF_IN")) { FILE* f=fopen(getenv("PREF_IN"),"rb"); if(f){ std::vector<uint8_t> b(4096); size_t n=fread(b.data(),1,b.size(),f); fclose(f); b.resize(n); Preferences::store()["train"]=b; } }
   if(AGENT){ evs.clear(); A.g.seed((uint64_t)env("SEED",1)*7777777ULL+3); aReact=env("A_react",.4); aReady=env("A_ready",.6); aP0=env("A_p0",.8); aP2=env("A_p1",1.8); aP3=aP2; aSqz=env("A_sqz",3.6); aD0=env("A_d0",.35); aD1=env("A_d1",.45); aC0=env("A_c0",.35); aC1=env("A_c1",.55);
     aBlink=env("A_blink",15); aSlow=env("A_slow",0); aCalCD=env("A_calcd",CDUR); aStyle=(int)env("A_style",0); LIFE=env("LIFE_S",240); ROUNDS=(int)env("ROUNDS",3); if(getenv("A_inv")) aInv=getenv("A_inv"); }
-  if(getenv("REPLAY")){ repOn=true; FILE* f=fopen(getenv("REPLAY"),"r"); char b[256]; int v,hh; while(f&&fgets(b,256,f)) if(sscanf(b,"R%d,%d",&v,&hh)==2) rep.push_back({v,hh}); if(f) fclose(f); tEnd=rep.size()/256.0; }
+  if(getenv("REPLAY")){ repOn=true; FILE* f=fopen(getenv("REPLAY"),"r"); char b[256]; int v,hh; while(f&&fgets(b,256,f)) { unsigned q; if(sscanf(b,"R%u,%d,%d",&q,&v,&hh)==3){ static long last=-1; long gap= last<0?1:(long)((q-(unsigned)last)&4095u); if(gap<1||gap>2000) gap=1; for(long k=1;k<gap;k++) rep.push_back(rep.empty()?std::make_pair(v,hh):rep.back()); last=q; rep.push_back({v,hh}); } else if(sscanf(b,"R%d,%d",&v,&hh)==2) rep.push_back({v,hh}); } if(f) fclose(f); tEnd=rep.size()/256.0; }
   setup();
   if(AGENT){ uint64_t next=0; while(true){ loop(); if(g_us>=next){ next=g_us+10000; const double t=g_us/1e6; if(!agentStep(t)) break; if(evs.size()>40){ size_t w=0; for(size_t i=0;i<evs.size();i++) if(evs[i].t>t-10.0) evs[w++]=evs[i]; evs.resize(w); } } } agentReport(); return 0; }
   while (g_us < (uint64_t)(tEnd*1e6)) loop();
