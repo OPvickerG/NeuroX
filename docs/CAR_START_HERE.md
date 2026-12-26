@@ -1,0 +1,74 @@
+# NeuroX car: start here
+
+Only two boards: **ESP32-S3 + 2 BioAmp pills** on you, **ESP32 + L298N** on the car. They talk over ESP-NOW.
+
+## 1. Wiring
+
+| On you (ESP32-S3) | |
+|---|---|
+| Pill 1 OUT → **GPIO 1** | electrodes: forehead centre + just above the nose |
+| Pill 2 OUT → **GPIO 4** | electrodes: left temple + right temple |
+| both pills VCC → **3V3**, GND → **GND** | REF of each pill → bone behind the ear |
+
+| On the car (ESP32 Dev Module) | |
+|---|---|
+| GPIO 19 → IN1, GPIO 18 → IN2 | left motors |
+| GPIO 5 → IN3, GPIO 21 → IN4 | right motors |
+| ENA + ENB jumpers on, all GND together | L298N 5V → ESP32 VIN |
+
+**Safety: while the electrodes are on you, power the S3 from a power bank, or from a laptop that is NOT plugged into its charger.**
+
+## 2. Upload
+
+| Sketch | Board in Arduino IDE |
+|---|---|
+| `firmware/NeuroX_Car_Sender/NeuroX_Car_Sender.ino` | ESP32S3 Dev Module |
+| `firmware/NeuroX_Car_Receiver/NeuroX_Car_Receiver.ino` | ESP32 Dev Module |
+
+No extra library. Core esp32 2.0.17 and 3.0.7 are both checked with the real compiler.
+Serial Monitor: 115200. If it stays empty on the S3, change *Tools → USB CDC On Boot*.
+
+## 3. First test without electrodes
+
+1. Lift the car so the wheels are free. Switch the car on: its blue light blinks slowly.
+2. Switch the S3 on: the car's light stays on (connected).
+3. Wait for `signals are running`, then type `f`, `b`, `l`, `r` in the S3 Serial Monitor. Each makes one short move.
+4. Wrong direction? Type `1` (left), `2` (right) or `3` (swap sides) in the **car's** Serial Monitor. It is saved.
+
+## 4. Every start (about 45 s)
+
+| Light on the S3 | Do this |
+|---|---|
+| dim white | sit still |
+| **blue** (5×) | one FIRM blink |
+| **purple** (5×) | one bite, then relax |
+| **cyan** (2×) | close your eyes firmly, count to 4, open |
+| **red** | ready, but locked |
+
+Close your eyes firmly for 3 s → **green** → drive. After 3 s without a command it locks again.
+
+| You | Car |
+|---|---|
+| 1 clench | forward |
+| 2 clenches | right |
+| 1 firm blink | back |
+| 2 firm blinks | left |
+
+**Blink clearly firmer than normal.** That is the biggest thing you can do for accuracy.
+BOOT button on the S3: short = stop + lock, hold 1.5 s = calibrate again.
+
+## 5. If something is wrong
+
+| Problem | Do this |
+|---|---|
+| Normal blinks move the car | type `+` once or twice, or calibrate again with firmer blinks |
+| Your blinks are ignored | type `-`, or press the forehead pads on |
+| Clenches are ignored | type `j`, or move the temple pads onto the muscle that bulges when you bite |
+| `very noisy` / `muscle signal stays high` | press the pads on, new gel, unplug the charger |
+| No RGB light | set `PIN_RGB` to 38 at the top of the sketch (some boards) |
+| Car stops by itself while driving | radio lost for 0.5 s: move closer, check the car battery |
+
+## 6. Make it even more you
+
+Type `x` in the S3 Serial Monitor, do 10 clenches, 10 firm blinks and sit still for a minute, then type `x` again.
+Copy the whole text into a file. The simulator can replay it (`REPLAY=file`), so the levels can be tuned on your real signal.

@@ -48,3 +48,16 @@ Each person is built from the creator's measured face (blink size and shape, cle
 ## Virtual you
 
 `me.py` runs the same test on a model of you (your measured signals) in 5 situations: `python3 me.py ./sim exact 50` (also `days`, `tired`, `sweaty`, `rushed`). Results: `docs/VIRTUAL_YOU_TEST.md`.
+
+## Car version (v14): faster simulator and the "real you" model
+
+| File | What it does |
+|---|---|
+| `harness7.cpp` | Same signals as `harness5.cpp` (identical output for old schedules), plus short bites, blink-to-blink variation and electrode wander. With `AGENT=1` the virtual person reacts live to the firmware, so a whole session is one run. `REPLAY=file` plays back a real recording made with key `x`. |
+| `real_you.json` | Signal values fitted to a real recording (265 gestures): the old gesture engine, run on this model, prints nearly the same blink sizes, bite sizes, bite lengths and timing as it did on the real face. |
+| `me_full.py` | `real` = you as in the recording. `full` = everything mixed: real signals, long or short bites, different day, tired, sweaty, rushed. |
+| `fast.py` | All groups in one go: `./build.sh ../firmware/NeuroX_Car_Sender/NeuroX_Car_Sender.ino car && python3 fast.py ./sim_car real,full,exact,days,tired,sweaty,rushed,everyone 100` |
+| `talk.py` | Unwanted moves while unlocked and talking, chewing, looking around, blinking or yawning. |
+| `chain.py` | Face → sender → lossy radio → car receiver → wheels. |
+
+Results: `docs/CAR_V14_TEST.md`.

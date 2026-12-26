@@ -280,8 +280,10 @@ Switch OFF with USB-C plugged in means charging. Keep the two pill OUT wires sho
 
 | Folder | Board | What it is |
 |---|---|---|
-| **`NeuroX_Final_Sender/`** ⭐ | ESP32-S3 | **Recommended.** Auto-calibration at power-on (no keyboard), 3 s lock with anti-yawn, noise tracking, STOP / NEW buttons, all PRO filters. Tested on 200 virtual people. `v13.2-ESPNOW-r3-LR2-FINAL` |
-| **`RC_Car_LR_Receiver/`** | ESP32 Dev Module | Car receiver for all LR senders (F R < > S) |
+| **`NeuroX_Car_Sender/`** ⭐ | ESP32-S3 | **Car, final.** Only the S3 and 2 BioAmp pills. New gesture engine for quick bites and blinks, auto-calibration, 3 s lock, RGB light prompts. [Start here](docs/CAR_START_HERE.md), [test results](docs/CAR_V14_TEST.md) |
+| **`NeuroX_Car_Receiver/`** ⭐ | ESP32 Dev Module | **Car, final.** L298N car receiver: failsafe, stuck-sender stop, one-sender lock, direction setup by keys |
+| **`NeuroX_Final_Sender/`** | ESP32-S3 | Box version. Auto-calibration at power-on (no keyboard), 3 s lock with anti-yawn, noise tracking, STOP / NEW buttons, all PRO filters. Tested on 200 virtual people. `v13.2-ESPNOW-r3-LR2-FINAL` |
+| `RC_Car_LR_Receiver/` | ESP32 Dev Module | Older car receiver (F R < > S) |
 | `tools/NeuroX_Display_Test/` | Arduino Uno | Test sketch for the 2.8" ILI9341 screen + touch (wiring in the sketch) |
 
 **Flashing (Arduino IDE)**
@@ -483,8 +485,10 @@ The logo pack (`logo/`) has:
 NeuroX/
 ├── README.md
 ├── firmware/
-│   ├── NeuroX_Final_Sender/          ⭐ sender (auto-calibration, lock, STOP / NEW)
-│   └── RC_Car_LR_Receiver/           RC car receiver
+│   ├── NeuroX_Car_Sender/            ⭐ car, final: ESP32-S3 + 2 BioAmp pills only (v14)
+│   ├── NeuroX_Car_Receiver/          ⭐ car, final: ESP32 + L298N (v14)
+│   ├── NeuroX_Final_Sender/          box version (auto-calibration, lock, STOP / NEW)
+│   └── RC_Car_LR_Receiver/           older car receiver
 ├── hardware/
 │   ├── NeuroX_Box_v3/                box + printed buttons: 3MF · STEP · STL · renders · source
 │   │   └── extras/display_fitcheck/  screen-only fit check
@@ -493,6 +497,8 @@ NeuroX/
 │   └── NeuroX_HALO_v3/               headset: 3MF · STEP · STL · renders · source
 ├── logo/                             svg · png · screen (boot image + neurox_boot.h)
 ├── docs/
+│   ├── CAR_START_HERE.md             car: wiring, upload, driving, problems
+│   ├── CAR_V14_TEST.md               car: test results
 │   ├── QUICK_START.md
 │   ├── TEST_REPORT.md                200 virtual people (Final)
 │   ├── VIRTUAL_YOU_TEST.md           170 sessions on a model of you
