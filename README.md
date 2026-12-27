@@ -281,14 +281,14 @@ Switch OFF with USB-C plugged in means charging. Keep the two pill OUT wires sho
 | Folder | Board | What it is |
 |---|---|---|
 | **`NeuroX_Car_Sender/`** ⭐ | ESP32-S3 | **Car, final.** Only the S3 and 2 BioAmp pills. New gesture engine for quick bites and blinks, auto-calibration, 3 s lock, RGB light prompts. [Start here](docs/CAR_START_HERE.md), [test results](docs/CAR_V14_TEST.md) |
-| **`NeuroX_Car_Receiver/`** ⭐ | ESP32 Dev Module | **Car, final.** L298N car receiver: failsafe, stuck-sender stop, one-sender lock, direction setup by keys |
+| **`NeuroX_Car_Receiver/`** ⭐ | ESP32 Dev Module | **Car, final.** L298N car receiver: failsafe, stuck-sender stop, listens only to the car sender (not to the wheelchair box), direction setup by keys |
 | **`NeuroX_Final_Sender/`** | ESP32-S3 | Box version. Auto-calibration at power-on (no keyboard), 3 s lock with anti-yawn, noise tracking, STOP / NEW buttons, all PRO filters. Tested on 200 virtual people. `v13.2-ESPNOW-r3-LR2-FINAL` |
 | `RC_Car_LR_Receiver/` | ESP32 Dev Module | Older car receiver (F R < > S) |
 | `tools/NeuroX_Display_Test/` | Arduino Uno | Test sketch for the 2.8" ILI9341 screen + touch (wiring in the sketch) |
 
 **Flashing (Arduino IDE)**
 
-1. Install **esp32 by Espressif** (core **2.0.17** or **3.x**). Both compile with no warnings.
+1. Install **esp32 by Espressif** (core **2.0.17** or **3.x**; the two car sketches are also checked with **4.0.0**). No warnings.
 2. Sender: board **ESP32S3 Dev Module**, *USB CDC On Boot: Enabled* (if you use the native USB port).
 3. Receiver: board **ESP32 Dev Module**.
 4. Each `.ino` must be in a folder with the same name.
@@ -485,8 +485,8 @@ The logo pack (`logo/`) has:
 NeuroX/
 ├── README.md
 ├── firmware/
-│   ├── NeuroX_Car_Sender/            ⭐ car, final: ESP32-S3 + 2 BioAmp pills only (v14.3)
-│   ├── NeuroX_Car_Receiver/          ⭐ car, final: ESP32 + L298N (v14.1)
+│   ├── NeuroX_Car_Sender/            ⭐ car, final: ESP32-S3 + 2 BioAmp pills only (v14.4)
+│   ├── NeuroX_Car_Receiver/          ⭐ car, final: ESP32 + L298N (v14.2)
 │   ├── NeuroX_Final_Sender/          box version (auto-calibration, lock, STOP / NEW)
 │   └── RC_Car_LR_Receiver/           older car receiver
 ├── hardware/

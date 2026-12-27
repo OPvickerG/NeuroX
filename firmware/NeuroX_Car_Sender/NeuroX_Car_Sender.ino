@@ -1,6 +1,6 @@
 /*
  * =============================================================================
- *  NeuroX_Car_Sender.ino  -  v14.3  -  ESP32-S3 + 2 x BioAmp EXG Pill -> RC car
+ *  NeuroX_Car_Sender.ino  -  v14.4  -  ESP32-S3 + 2 x BioAmp EXG Pill -> RC car
  *
  *  ONLY THIS HARDWARE: ESP32-S3 board, 2 BioAmp EXG Pills, electrodes.
  *  No screen, no buttons, no buzzer, no other sensor.
@@ -32,7 +32,7 @@
  *    During calibration a short press skips it and uses your saved calibration.
  *    An electrode comes off -> the car stops and locks until it is back on.
  *
- *  The car runs NeuroX_Car_Receiver.ino v14.1 or newer (ESP32 Dev Module + L298N).
+ *  The car runs NeuroX_Car_Receiver.ino v14.2 or newer (ESP32 Dev Module + L298N).
  *  Radio: ESP-NOW broadcast, { 'N', 'X', cmd, seq, 'C', check }, cmd = 'F' 'R' '<' '>' 'S'.
  *         'C' = for the car only: the wheelchair ignores it. Repeated every 80 ms; the car
  *         stops by itself when it hears nothing for 0.5 s, and it answers twice a second.
@@ -104,7 +104,8 @@ static const uint8_t  ADC_OVERSAMPLE     = 4;
 static const float    RAIL_LOW           = 16.0f;
 static const float    RAIL_HIGH          = 4079.0f;
 static const double   DSP_PI             = 3.14159265358979323846;
-static const float    EMG_POP_REJECT     = 500.0f;
+static const float    EMG_POP_REJECT     = 500.0f; // a jump bigger than this is an electrode pop, not muscle ...
+static const float    EMG_POP_HUM        = 4.0f;   // ... or, with a lot of mains hum, bigger than 4 x the usual swing
 static const double   EYE_HP_HZ          = 0.35;   // slower than this = electrode drift
 static const uint16_t BOOT_SAMPLES       = 256;    // 1 s
 static const uint16_t CAL_SAMPLES        = 512;    // 2 s
@@ -159,6 +160,11 @@ static const uint32_t DOUBLE_BITE_MS     = 760;    // 2nd bite starts within thi
 static const uint32_t TRIPLE_BITE_MS     = 480;    // no 3rd bite for this long -> TURN RIGHT goes out
 // talking, chewing and yawning keep the jaw a little busy all the time; a command bite comes suddenly, from a quiet jaw
 static const float    BUSY_LEVEL         = 0.55f;  // 'busy' = above 55 % of the bite level
+// steady tension (teeth lightly pressed together, or a pad that got noisier) is not talking: the levels are lifted with it
+static const float    TONE_GAIN          = 1.70f;  // the lowest value of the last second x this = a bit above its average
+static const float    TONE_MAX           = 0.42f;  // but never more than this part of your bite, so a bite always gets through
+static const float    TONE_BEFORE        = 0.62f;  // with a tense jaw: a command is clearly stronger than everything in the 0.65 s before it
+static const float    TONE_AFTER         = 1.10f;  // and after it the jaw is not busier than before (average now / strongest value before)
 static const uint32_t BUSY_BEFORE_MS     = 650;    // the jaw must be quiet this long before a command
 static const uint32_t BUSY_RAMP_MS       = 170;    // a bite gets strong within this time (a yawn grows slowly)
 static const uint32_t TALK_QUIET_MS      = 1000;   // after talking / chewing the jaw must rest this long
@@ -243,6 +249,9 @@ struct Channel {
   float emg;       // muscle strength, 125 ms average (lock, squeeze)
   float jaw;       // muscle strength, 62 ms average (quick bites)
   float level;     // slow level (< 2 Hz): where the eyes point
+  float swing;     // usual size of the fast swings (mains hum + muscle), 2 s average
+  float side;      // +1, or -1 = the two electrodes are on the other way round (eye and level are turned around)
+  uint16_t swingN;
   void design() {
     const double fs = (double)FS_HZ;
     notch.design(BQ_NOTCH, fs, 50.0, 4.5);
@@ -254,25 +263,29 @@ struct Channel {
     emgHp[0].design(BQ_HIGHPASS, fs, 15.0, 0.54119610);
     emgHp[1].design(BQ_HIGHPASS, fs, 15.0, 1.30656296);
     levelLp.design(BQ_LOWPASS, fs, 2.0, 0.70710678);
+    side = 1.0f;
     reset();
   }
   void reset() {
     notch.reset(); emgNotch.reset(); emgHp[0].reset(); emgHp[1].reset(); levelLp.reset();
     for (uint8_t k = 0; k < 4; ++k) bp[k].reset();
     med.reset(); rawMed.reset(); slow.reset(); fast.reset();
-    eye = emg = jaw = level = 0.0f;
+    eye = emg = jaw = level = swing = 0.0f;
+    swingN = 0;
   }
   inline void process(float raw) {
     const float x = raw - offset;
     const float d = med.process(notch.process(x));
     float e = d;
     for (uint8_t k = 0; k < 4; ++k) e = bp[k].process(e);
-    eye = e;
-    const float m = rawMed.process(x);                               // single-sample electrode pops are not muscle
-    const float r = fabsf(emgHp[1].process(emgHp[0].process(emgNotch.process(fabsf(x - m) > EMG_POP_REJECT ? m : x))));
+    eye = side * e;
+    const float m = rawMed.process(x), jump = fabsf(x - m);          // single-sample electrode pops are not muscle
+    if (swingN < 512) ++swingN;
+    swing += (jump - swing) / (float)swingN;
+    const float r = fabsf(emgHp[1].process(emgHp[0].process(emgNotch.process(jump > fmaxf(EMG_POP_REJECT, EMG_POP_HUM * swing) ? m : x))));
     emg = slow.process(r);
     jaw = fast.process(r);
-    level = levelLp.process(d);
+    level = side * levelLp.process(d);
   }
 };
 
@@ -288,13 +301,27 @@ struct QTrack {                                    // running percentile = resti
   }
 };
 
+struct Tone {                                      // steady muscle tension = the lowest value of the last second (8 x 125 ms)
+  float bin[8], low;
+  uint8_t cnt, pos;
+  bool add(float x) {                              // true = 1/8 s is over, level() is new
+    low = (cnt == 0) ? x : fminf(low, x);
+    if (++cnt < 32) return false;
+    cnt = 0;
+    bin[pos] = low;
+    pos = (uint8_t)((pos + 1) & 7);
+    return true;
+  }
+  float level() const { float m = bin[0]; for (uint8_t i = 1; i < 8; ++i) m = fminf(m, bin[i]); return m; }
+};
+
 struct Blink { float rise, fall, peak, size, base; uint32_t peakMs; float t60; };
 
 struct Profile {                                   // everything calibration learns about you (saved in flash)
   uint32_t magic;
   float blinkSize, blinkFall, blinkPeak, blinkSpeed;   // blink size, its opening half, its height, speed factor (1 = normal, 2 = twice as slow)
   float jawOn, jawTypical;                         // bite starts above jawOn
-  uint8_t jawSrc, reserved1;
+  uint8_t jawSrc, flipV;                           // flipV = 1: the forehead electrodes are on the other way round
   uint16_t biteMs;
   float unlockLevel, unlockRatio, unlockHMax, unlockAvg;    // eye-squeeze unlock
   float closeNeed;
@@ -346,15 +373,19 @@ static float levelBase = 0.0f;
 static uint16_t calmRun = 0;
 
 // jaw stream
-static bool biteIn = false;
+static bool biteIn = false, biteTense = false;
 static uint8_t biteOnCnt = 0, biteOffCnt = 0, biteDeepCnt = 0;
 static float bitePeak = 0;
-static uint32_t biteOnMs = 0, biteOffMs = 0, jawHotMs = 0;
+static uint32_t biteOnMs = 0, biteOffMs = 0, jawHotMs = 0, jawHintMs = 0;
 static bool biteEver = false, jawHotEver = false;
 static bool busyIn = false, busyHadBite = false;   // weak jaw activity (talking, chewing, yawning)
 static uint8_t busyOnCnt = 0, busyOffCnt = 0;
 static uint32_t busyOnMs = 0, busyEndMs = 0, busyGapMs = 60000;
-
+static Tone jawSteady, foreSteady;                 // all zero at the start
+static float jawTone = 0, foreTone = 0;            // steady tension of the jaw (teeth pressed together) and of the forehead (a frown)
+static float biteLvl = 0, biteFloor = 0;           // the levels when this bite started: they do not move while it lasts
+static float biteBefore = 0;                       // strongest jaw value just before this bite
+static float bite1Before = 0, bite1Peak = 0;       // the same for the 1st bite of a command, and its strength
 
 // commands
 static uint8_t pendKind = 0;                       // 0 nothing, 1 blink, 2 bite
@@ -377,7 +408,7 @@ static uint32_t holdMs = 0, releaseMs = 0, graceMs = 0, activeMs = 0, lastCmdMs 
 static uint32_t hintMs = 0, partMs = 0, reminderMs = 0;
 static uint16_t holdGap = 0, relCount = 0;
 static uint8_t holdSec = 0;
-static float holdSum = 0;
+static float holdSum = 0, holdAvg = 0;             // holdAvg = how strong the squeeze was that unlocked
 static uint32_t holdN = 0;
 static float lockV = 0, lockH = 0;
 static bool readyShown = false;
@@ -613,7 +644,10 @@ static float jawNow() {                            // (with the temple pad off, 
   if (me.jawSrc == SRC_TEMPLES) return chH.jaw;
   return fmaxf(chV.jaw, chH.jaw);
 }
-static float jawOnLevel() { return fmaxf(me.jawOn * jawGain, 2.2f * jawNoise() + 8.0f); }
+// resting level right now: the learned noise, or steady tension since then
+static bool jawTense() { return TONE_GAIN * jawTone > 1.4f * jawNoise() + 5.0f; }
+static float jawFloor() { return fmaxf(jawNoise(), fminf(TONE_GAIN * jawTone, TONE_MAX * me.jawTypical * jawGain)); }
+static float jawOnLevel() { return fmaxf(me.jawOn * jawGain, 2.2f * jawFloor() + 8.0f); }
 // An electrode this calibration needs is off: never guess with the other one, stop instead.
 static bool padFault() {
   if (satV) return true;
@@ -652,9 +686,12 @@ static float blinkNeed(bool second) {
   return fmaxf(n, fminf(2.6f * nz, 0.9f * med));
 }
 static float unlockNeed() {
-  float l = fmaxf(me.unlockLevel, 2.2f * nzV.q + 6.0f);
-  if (me.unlockAvg > 0.0f) l = fminf(l, 0.60f * me.unlockAvg / 0.35f);       // always reachable: at most 60 % of your squeeze
-  return l;
+  float l = fmaxf(me.unlockLevel, 2.2f * nzV.q + 6.0f), t = TONE_GAIN * foreTone;     // t: clearly more than a frown that is already there
+  if (me.unlockAvg > 0.0f) {                       // always reachable: at most 60 % (on top of a frown 80 %) of your squeeze
+    l = fminf(l, 0.60f * me.unlockAvg / 0.35f);
+    t = fminf(t, 0.80f * me.unlockAvg / 0.35f);
+  }
+  return fmaxf(l, t);
 }
 static float biteHoldNeed() {
   float l = fmaxf(me.biteLevel > 0.0f ? me.biteLevel : me.jawOn, 2.2f * nzH.q + 8.0f);
@@ -676,7 +713,16 @@ static void factoryProfile() {
 static void nowTalking();
 static bool listening() { return lockState == LOCK_ACTIVE && !before(graceMs); }
 
+// average jaw value of the last 0.3 s
+static float jawMean() {
+  float sH = 0.0f, sV = 0.0f;
+  for (uint32_t k = 1; k <= 77; ++k) { sH += jRingH[(sampleIndex - k) % RING]; sV += jRingV[(sampleIndex - k) % RING]; }
+  return (me.jawSrc == SRC_TEMPLES ? sH : me.jawSrc == SRC_FOREHEAD ? sV : fmaxf(sH, sV)) / 77.0f;
+}
 static void decideBites() {
+  // After a real bite the jaw is as quiet as before it. Still busy = the start of a yawn, of chewing or talking.
+  const float quiet = fmaxf(BUSY_LEVEL * fmaxf(me.jawOn * jawGain, 2.2f * jawNoise() + 8.0f), 1.8f * jawNoise() + 5.0f);
+  if (jawMean() > fmaxf(quiet, TONE_AFTER * bite1Before)) { nowTalking(); return; }
   const uint8_t n = pendBites;
   pendKind = 0;
   pendBites = 0;
@@ -760,7 +806,9 @@ static void onBite(uint32_t len, float peak) {
 }
 static void commandService() {
   if (talking && !biteIn && !busyIn && since(talkLastMs) >= TALK_QUIET_MS) talking = false;
-  if (pendKind == 2 && !biteIn && biteOnCnt == 0 && since(biteOffMs) >= (pendBites >= 2 ? TRIPLE_BITE_MS : DOUBLE_BITE_MS)) decideBites();
+  // with a tense jaw the level may be touched again: weak for 0.3 s = not the start of another bite
+  const bool quiet = (!biteIn && biteOnCnt == 0) || (biteIn && biteTense && since(biteOnMs) > 300 && bitePeak < JAW_PEAK_MIN * me.jawTypical * jawGain);
+  if (pendKind == 2 && quiet && since(biteOffMs) >= (pendBites >= 2 ? TRIPLE_BITE_MS : DOUBLE_BITE_MS)) decideBites();
   if (pendKind == 1 && since(pendBlink.peakMs) > scaled(DOUBLE_BLINK_MS)) {
     // a 2nd blink that started in time is still being measured?
     const uint32_t pkAge = (uint32_t)((sampleIndex - zPkN) * 1000UL / FS_HZ);
@@ -778,8 +826,22 @@ static void nowTalking() {
   talking = true;
   talkLastMs = nowMs();
 }
+// Talking and chewing always have gaps, so their lowest value is low. Steady tension has none.
+static void toneSample(float j) {
+  if (jawSteady.add(j) && !(biteIn && bitePeak >= JAW_PEAK_MIN * me.jawTypical * jawGain)) jawTone = jawSteady.level();   // (a real bite that is being held is not tension)
+}
+// strongest jaw value from 650 to 100 ms before now
+static float jawBefore() {
+  float m = 0.0f;
+  for (uint32_t k = 26; k <= 166; ++k) {
+    const uint32_t n = (sampleIndex - k) % RING;
+    if (me.jawSrc != SRC_FOREHEAD) m = fmaxf(m, jRingH[n]);
+    if (me.jawSrc != SRC_TEMPLES) m = fmaxf(m, jRingV[n]);
+  }
+  return m;
+}
 static void busySample(float j, float on) {
-  const float lvl = fmaxf(BUSY_LEVEL * on, 1.8f * jawNoise() + 5.0f);
+  const float lvl = fmaxf(BUSY_LEVEL * on, 1.8f * jawFloor() + 5.0f);
   if (!busyIn) {
     busyOnCnt = (j > lvl) ? (uint8_t)(busyOnCnt + 1) : (uint8_t)0;
     if (busyOnCnt < 10) return;
@@ -819,6 +881,7 @@ static void jawSample(float j) {
     busyEndMs = nowMs();
     return;
   }
+  toneSample(j);
   busySample(j, on);
   if (biteIn || biteOnCnt >= JAW_HOT_N) { jawHotMs = nowMs(); jawHotEver = true; }
   if (!biteIn) {
@@ -827,6 +890,10 @@ static void jawSample(float j) {
         biteIn = true;
         biteOnMs = nowMs() - (uint32_t)JAW_ON_N * 1000UL / FS_HZ;
         bitePeak = j;
+        biteLvl = on;
+        biteFloor = jawFloor();
+        biteTense = jawTense();
+        biteBefore = jawBefore();
         biteOffCnt = biteDeepCnt = 0;
       }
     } else biteOnCnt = 0;
@@ -847,8 +914,19 @@ static void jawSample(float j) {
     say("[WARN] press those electrodes on, or calibrate again (BOOT 1.5 s)\n");
     return;
   }
-  const float off = fmaxf(JAW_OFF_ON * on, JAW_OFF_PEAK * bitePeak);
-  const float deep = fminf(1.4f * jawNoise() + JAW_DEEP_PEAK * bitePeak + 3.0f, off);
+  if (since(biteOnMs) > BITE_LONG_MS && bitePeak < JAW_PEAK_MIN * me.jawTypical * jawGain) {     // weak and long: tension, not a bite
+    biteIn = false;
+    biteOnCnt = 0;
+    if (pendKind == 2) { pendKind = 0; pendBites = 0; }
+    if (listening() && since(jawHintMs) >= 5000) {
+      jawHintMs = nowMs();
+      say("[JAW] the %s signal stays high (%.0f, normal %.0f): teeth pressed together, or a loose pad? Relax, or bite clearly harder\n",
+          jawNow() == chH.jaw ? "temple" : "forehead", (double)j, (double)jawNoise());
+    }
+    return;
+  }
+  const float off = fmaxf(JAW_OFF_ON * biteLvl, JAW_OFF_PEAK * bitePeak);
+  const float deep = fminf(1.4f * biteFloor + JAW_DEEP_PEAK * bitePeak + 3.0f, off);
   biteDeepCnt = (j < deep) ? (uint8_t)(biteDeepCnt + 1) : (uint8_t)0;
   biteOffCnt = (j < off) ? (uint8_t)(biteOffCnt + 1) : (uint8_t)0;
   if (biteDeepCnt < JAW_DEEP_N && biteOffCnt < JAW_OFF_N) return;
@@ -858,7 +936,14 @@ static void jawSample(float j) {
   biteOffMs = nowMs() - (uint32_t)biteOffCnt * 1000UL / FS_HZ;
   const uint32_t len = biteOffMs - biteOnMs;
   if (len < JAW_MIN_MS) return;
-  if (bitePeak < JAW_PEAK_MIN * me.jawTypical * jawGain) return;            // too weak: talking, yawning, swallowing
+  const float must = JAW_PEAK_MIN * me.jawTypical * jawGain;
+  if (bitePeak < must) {                            // too weak: talking, yawning, swallowing
+    if (listening() && !talking && busyGapMs >= BUSY_BEFORE_MS && since(jawHintMs) >= 800) {
+      jawHintMs = nowMs();
+      say("[JAW  %8.2fs] soft clench %.0f (a command is %.0f+) - ignored\n", (double)nowMs() / 1000.0, (double)bitePeak, (double)must);
+    }
+    return;
+  }
   if (len > fmaxf((float)BITE_LONG_MS, 1.6f * (float)me.biteMs + 400.0f)) {
     if (listening()) {
       say("[JAW] very long bite (%lu ms) - ignored\n", (unsigned long)len);
@@ -868,10 +953,16 @@ static void jawSample(float j) {
     return;
   }
   busyHadBite = true;
-  if (pendBites == 0 || pendKind != 2) {            // 1st bite of a command: sudden, from a quiet jaw?
-    const bool slow = (int32_t)(biteOnMs - busyOnMs) > (int32_t)BUSY_RAMP_MS, before = busyGapMs < BUSY_BEFORE_MS;
-    if (listening() && (slow || before)) { nowTalking(); return; }
-  }
+  if (pendBites == 0 || pendKind != 2) {            // 1st bite of a command: sudden, from a quiet (or steadily tense) jaw?
+    const bool slow = (int32_t)(biteOnMs - busyOnMs) > (int32_t)BUSY_RAMP_MS, early = busyGapMs < BUSY_BEFORE_MS;
+    if (listening() && (slow || early) && !(biteTense && biteBefore < TONE_BEFORE * bitePeak)) {
+      if (since(jawHintMs) >= 800) { jawHintMs = nowMs(); say("[JAW  %8.2fs] clench %.0f ignored: your jaw was already busy - relax it for a second first\n", (double)nowMs() / 1000.0, (double)bitePeak); }
+      nowTalking();
+      return;
+    }
+    bite1Peak = bitePeak;
+    bite1Before = biteBefore;
+  } else if (biteTense && bitePeak < 0.5f * bite1Peak) return;           // only the tension going up and down
   onBite(len, bitePeak);
 }
 
@@ -897,6 +988,14 @@ static void eyeSkip() {
   jRingH[sampleIndex % RING] = chH.jaw;
 }
 static void calBlink(const Blink &b, uint32_t peakN);
+static void sideCheck() {                          // the profile says which way round the forehead electrodes are
+  if ((chV.side < 0.0f) == (me.flipV == 1)) return;
+  chV.side = -chV.side;
+  chV.eye = -chV.eye;
+  chV.level = -chV.level;
+  levelBase = -levelBase;
+  eyeReset();
+}
 
 static void blinkCandidate(const Blink &b) {
   if (b.size < 0.4f * me.blinkSize * fminf(blinkGain, 1.0f)) return;         // just the eye wandering
@@ -1046,6 +1145,7 @@ static void lockSample(float vE, float hE) {
   lockH += (hE - lockH) / 38.0f;
   const float cn = me.closeNeed > 0.0f ? me.closeNeed : (me.closeOff ? 0.0f : 77.0f);
   if (!buzzing() && (cn <= 0.0f || fabsf(chV.eye) >= cn)) eyeMoveMs = nowMs();    // the lid moved
+  if (foreSteady.add(vE) && lockState != LOCK_RELEASE && !(holdOn && closeSeen)) foreTone = foreSteady.level();       // not while you squeeze
   if (calPhase != CAL_OFF || lockState == LOCK_ACTIVE) return;
   if (padFault()) {                                 // without the temples a held bite looks like closed eyes: no unlocking
     holdOn = holdTicked = false;
@@ -1059,7 +1159,7 @@ static void lockSample(float vE, float hE) {
   const bool bite = me.unlockBite && !satH && hE > ((holdOn && holdBite) ? 0.8f : 1.0f) * biteHoldNeed();
 
   if (lockState == LOCK_RELEASE) {                 // unlocked: wait until the eyes are open and relaxed
-    const bool relaxed = holdBite ? hE < 0.5f * biteHoldNeed() : vE < fmaxf(0.5f * need, 1.4f * nzV.q + 4.0f);
+    const bool relaxed = holdBite ? hE < 0.5f * biteHoldNeed() : vE < fmaxf(fmaxf(0.5f * need, 1.4f * nzV.q + 4.0f), fminf(1.5f * foreTone, 0.6f * holdAvg));   // (back at the frown from before)
     relCount = (relaxed && !clip) ? (uint16_t)(relCount + 1) : (uint16_t)0;
     if (relCount >= 64 || since(releaseMs) >= 2500) { eyeReset(); lockOpen(holdBite ? "3 s bite" : "3 s eye squeeze", 700); }
     return;
@@ -1067,9 +1167,11 @@ static void lockSample(float vE, float hE) {
   if (!(eyes || bite)) {
     const bool part = !clip && vE > 0.4f * need;
     if (!part) partMs = nowMs();
-    if (part && since(partMs) >= 400 && since(hintMs) >= 1000) {
+    const bool frown = vE <= need && need > me.unlockLevel && foreTone > 0.5f * vE;
+    if (part && since(partMs) >= 400 && since(hintMs) >= (frown ? 3000UL : 1000UL)) {
       hintMs = nowMs();
-      if (me.unlockHMax > 0.0f && lockH >= me.unlockHMax && vE > need) say("[LOCK] relax your jaw, close only your eyes\n");
+      if (frown) say("[LOCK] your forehead is tense (%.0f) - relax it, or squeeze your eyes harder than %.0f\n", (double)vE, (double)need);
+      else if (me.unlockHMax > 0.0f && lockH >= me.unlockHMax && vE > need) say("[LOCK] relax your jaw, close only your eyes\n");
       else if (vE <= need) say("[LOCK] a bit firmer: %.0f, needs %.0f\n", (double)vE, (double)need);
       else say("[LOCK] looks like a clench - relax the jaw, close only your eyes\n");
     }
@@ -1115,6 +1217,7 @@ static void lockSample(float vE, float hE) {
     return;
   }
   lockState = LOCK_RELEASE;
+  holdAvg = avg;
   releaseMs = nowMs();
   relCount = 0;
   say("[LOCK] UNLOCKED - open your eyes%s\n", holdBite ? ", relax your jaw" : "");
@@ -1151,6 +1254,8 @@ static uint8_t sqTry = 0, sqSlips = 0, calRedo = 0;
 static uint16_t winCutV = 0, winCutH = 0;          // samples of this bite window that were cut off
 static bool winWasCut[2] = {false, false};
 static uint32_t calOpenMs = 0;
+static float sideVotes = 0.0f;                     // blinks that go up first (+) or down first (-), big ones count more
+static uint8_t sideUp = 0, sideTurns = 0;
 static uint32_t calPromptMs = 0, calNextMs = 0, calCandMs = 0, readyMs = 0;
 static Blink calBest, calB[CAL_N];
 static float calScore = 0;
@@ -1170,7 +1275,11 @@ static float low5(const float *v) { float s[CAL_N]; for (uint8_t i = 0; i < CAL_
 static float high5(const float *v) { float s[CAL_N]; for (uint8_t i = 0; i < CAL_N; ++i) s[i] = v[i]; std::sort(s, s + CAL_N); return s[3]; }  // 2nd highest
 
 static void calBegin() {
+  const uint8_t f = me.flipV;
   factoryProfile();
+  me.flipV = f;                                     // first guess: the same way round as last time
+  sideVotes = 0.0f;
+  sideUp = sideTurns = 0;
   calPhase = CAL_REST;
   calMs = nowMs();
   restN = 0;
@@ -1209,7 +1318,7 @@ static bool in(float v, float lo, float hi) { return isfinite(v) && v >= lo && v
 static bool profileOk(const Profile &p) {
   return p.magic == PROFILE_MAGIC && p.check == profileCheck(p) && in(p.blinkSize, 20, 4000) && in(p.blinkFall, 20, 4000) &&
          in(p.blinkPeak, 5, 4000) && in(p.blinkSpeed, 0.5f, 3) && in(p.jawOn, 5, 2000) && in(p.jawTypical, 5, 4000) &&
-         p.jawSrc <= SRC_BOTH && p.biteMs >= 30 && p.biteMs <= 4000 && in(p.unlockLevel, 5, 2000) && in(p.unlockRatio, 0, 100) &&
+         p.jawSrc <= SRC_BOTH && p.flipV <= 1 && p.biteMs >= 30 && p.biteMs <= 4000 && in(p.unlockLevel, 5, 2000) && in(p.unlockRatio, 0, 100) &&
          in(p.unlockHMax, 0, 4000) && in(p.unlockAvg, 0, 2000) && in(p.closeNeed, 0, 4000) && p.closeOff <= 1 && p.unlockBite <= 1 &&
          in(p.biteLevel, 0, 4000) && in(p.biteAvg, 0, 4000);
 }
@@ -1305,6 +1414,18 @@ static float biteLength() {
   }
   return (float)best * 1000.0f / FS_F;
 }
+// Which way round are the forehead electrodes? A blink goes up first, then back down.
+static float blinkSide() {                         // + or - its size
+  if (winN < 40) return 0.0f;
+  uint16_t c = 0, hi, lo;
+  for (uint16_t i = 1; i < winN; ++i) if (fabsf(winV[i]) > fabsf(winV[c])) c = i;            // its strongest moment
+  const uint16_t a = c > 77 ? (uint16_t)(c - 77) : (uint16_t)0, b = c + 77 < winN ? (uint16_t)(c + 77) : (uint16_t)(winN - 1);
+  hi = lo = c;
+  for (uint16_t i = a; i <= b; ++i) { if (winV[i] > winV[hi]) hi = i; if (winV[i] < winV[lo]) lo = i; }
+  const float up = fmaxf(winV[hi], 0.0f), dn = fmaxf(-winV[lo], 0.0f);
+  const bool upFirst = up > 3.0f * dn || (dn <= 3.0f * up && hi < lo);
+  return upFirst ? fmaxf(up, dn) : -fmaxf(up, dn);
+}
 static void calFinishGestures();
 static void calNext() {
   if (calPhase == CAL_BLINK) {
@@ -1338,6 +1459,22 @@ static void calCloseWindow() {
     calHave = pkH > 2.2f * nzH.q + 8.0f || pkV > 2.2f * nzV.q + 8.0f;
     if (calHave && biteLength() < 50.0f) calHave = false;
   }
+  if (calHave && calPhase == CAL_BLINK) {
+    const float v = blinkSide();
+    sideVotes += v;
+    if (v > 0.0f) ++sideUp;
+    // the first two, or all five together, are upside down: turn the signal around and start the blinks again
+    if (sideVotes < 0.0f && ((calGot == 1 && sideUp == 0) || calGot == CAL_N - 1) && sideTurns < 3) {
+      ++sideTurns;
+      sideVotes = 0.0f;
+      sideUp = 0;
+      me.flipV ^= 1;
+      calGot = calAsked = 0;
+      calNextMs = nowMs() + 1500;
+      say("[AUTO] your forehead electrodes are the other way round - no problem, the signal is turned around. Blinks again:\n");
+      return;
+    }
+  }
   if (calHave) {
     if (calPhase == CAL_BLINK) {
       calB[calGot] = calBest;
@@ -1366,7 +1503,7 @@ static void calCloseWindow() {
     calNext();
     return;
   }
-  say("[AUTO] could not see your %s - check the electrodes\n", calPhase == CAL_BLINK ? "blinks" : "clenches");
+  say("[AUTO] could not see your %s - check the electrodes\n", calPhase == CAL_BLINK ? "blinks (forehead pill = GPIO 1)" : "clenches (temple pill = GPIO 4)");
   calDone(false, false, false);
 }
 // An electrode slips during calibration: wait until it is back, then repeat what it spoiled. Nothing
@@ -1428,6 +1565,7 @@ static void calSample() {
     }
     say("[AUTO] resting noise: eye %.0f, forehead %.0f, temples %.0f\n", (double)nzEye.q, (double)nzV.q, (double)nzH.q);
     if (nzEye.q > 60.0f || nzH.q > 60.0f) say("[AUTO] WARNING: very noisy. Press the electrodes on firmly, unplug the laptop charger\n");
+    else if (chH.swing > 150.0f || chV.swing > 150.0f) say("[AUTO] note: strong mains hum (temples %.0f, forehead %.0f). It still works - better: no charger, away from power cables\n", (double)chH.swing, (double)chV.swing);
     calPhase = CAL_BLINK;
     me.blinkSpeed = 2.0f;                           // measure with wide windows
     calNextMs = nowMs();
@@ -1459,7 +1597,8 @@ static void calSample() {
       }
       longer(calPromptMs, 0);
       cue(L_BLINK, 2600);
-    }
+      winN = 0;
+    } else if (open >= 120 && winN < 900) winV[winN++] = chV.eye;            // for blinkSide()
     if (calHave && since(calCandMs) >= 500 && calBest.size >= fmaxf(5.0f * nzEye.q, 120.0f)) { calCloseWindow(); return; }
     if (open >= 2600 && !zOpen) calCloseWindow();
     return;
@@ -1677,6 +1816,7 @@ static void onTick() {
     modeCount = 0;
     return;
   }
+  sideCheck();
   chH.process(rawH);
   chV.process(rawV);
   railCheck(clipH, clipV);
@@ -1707,7 +1847,7 @@ static void onTick() {
 // 18. KEYS, BOOT BUTTON, STATUS
 // =============================================================================
 static void help() {
-  say("\n===== NeuroX Car Sender v14.3 (ESP32-S3 + 2 BioAmp pills) =====\n");
+  say("\n===== NeuroX Car Sender v14.4 (ESP32-S3 + 2 BioAmp pills) =====\n");
   say(" 1 clench = FORWARD | 2 clenches = RIGHT | 1 firm blink = REVERSE | 2 firm blinks = LEFT\n");
   say(" unlock: close your eyes firmly for 3 s | 3 s without a command = locked\n");
   say(" keys: a calibrate | k skip calibration | o lock/unlock | f b l r test the car | s stop\n");

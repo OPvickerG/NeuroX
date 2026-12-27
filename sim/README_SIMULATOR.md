@@ -62,6 +62,10 @@ Each person is built from the creator's measured face (blink size and shape, cle
 | `review2.py` | Cable bumps and jerks, clipped bites, calibration restarted half-way, 25 and 50 days of uptime |
 | `review3.py` | Ghost blinks after a cut-off moment, clipped forehead or spikes during calibration, temple pad off while unlocking, broken flash |
 | `review4.py` | Compares two builds when the signal is cut off during the clench calibration |
+| `drift.py`, `unlockdrift.py` | Something changes after the calibration: tense jaw, frown, hum, dry gel, noisy pads. Which gestures still work, does unlocking still work, does the log say why not? |
+| `hum.py`, `swap.py`, `flips.py` | Mains hum from the start, electrodes the wrong way round |
+| `sloppy.py` | Mistakes during the calibration |
+| `pair.sh`, `pair.py`, `pair.cpp`, `pair/` | **Both real sketches in one program**, radio both ways: lost packets, car or S3 switched off, wheelchair box on the same air |
 | `fuzz.py` | Random chaos with memory checks (build line inside the file) |
 | `chain.py` | Face → sender → lossy radio → car receiver → wheels. |
 

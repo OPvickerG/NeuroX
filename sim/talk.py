@@ -1,5 +1,4 @@
-"""UNLOCKED and talking / chewing / looking around (the lock is switched off for this test): unwanted moves per minute
-build the firmware with RELOCK_MS = 900000000 first, then: python3 talk.py ./sim_nolock real 12"""
+"""UNLOCKED and talking / chewing / looking around (the lock is switched off for this test): unwanted moves per minute"""
 import sys,os,re,random,subprocess,fast
 import everyone as E
 from concurrent.futures import ThreadPoolExecutor
@@ -30,5 +29,5 @@ def one(a):
     pf=f'/tmp/tk_{kind}_{s}_{os.getpid()}.txt'
     subprocess.run([exe],env=dict(base,SCHED=','.join(ev+[f'Kh@{t0+61:.1f}']),PKT_OUT=pf),capture_output=True)
     pk=[(int(l.split()[0])/1e6,l.split()[1]) for l in open(pf)]; os.remove(pf); return kind,len(E.moves(pk,t0))
-with ThreadPoolExecutor(2) as ex: R=list(ex.map(one,[(k,s) for k in('talk','chew','look','blink','yawn') for s in range(1,N+1)]))
-print(exe,scen,{k:round(sum(n for a,n in R if a==k)/N,2) for k in('talk','chew','look','blink','yawn')},'unwanted moves per minute')
+with ThreadPoolExecutor(2) as ex: R=list(ex.map(one,[(k,s) for k in os.environ.get('KINDS','talk,chew,look,blink,yawn').split(',') for s in range(1,N+1)]))
+print(exe,scen,{k:round(sum(n for a,n in R if a==k)/N,2) for k in os.environ.get('KINDS','talk,chew,look,blink,yawn').split(',')},'unwanted moves per minute')

@@ -1,8 +1,9 @@
 /*
  * =============================================================================
- *  NeuroX_Car_Receiver.ino  -  v14.1  -  ESP32 Dev Module + L298N on the car
+ *  NeuroX_Car_Receiver.ino  -  v14.2  -  ESP32 Dev Module + L298N on the car
  *  Listens to NeuroX_Car_Sender.ino over ESP-NOW and drives the two motor sides.
- *  Also works with the older NeuroX_Final_Sender and the box (their 4-byte packets).
+ *  It listens ONLY to that sender. The wheelchair box and the older NeuroX_Final_Sender are ignored,
+ *  so the car never drives along with the wheelchair (OLD_SENDERS = true below brings them back).
  *  Twice a second it answers the sender: "I hear you, x % of the packets are lost".
  *
  *  WIRING (same as before)
@@ -20,7 +21,7 @@
  *    - one move longer than 1.5 s     -> STOP until the sender says S (stuck sender)
  *    - after power-on or a lost link  -> moves only after an S was heard first
  *    - changing direction             -> brakes 0.15 s first (protects motors and battery)
- *    - listens to ONE sender: the first one it hears. Another team's NeuroX sender
+ *    - listens to ONE sender: the first one it hears. Another car sender
  *      is ignored until yours has been silent for 5 s.
  *
  *  WRONG DIRECTION? Type in the Serial Monitor (115200):
@@ -41,6 +42,7 @@
 #include <esp_arduino_version.h>
 #endif
 
+static const bool     OLD_SENDERS = false;          // true = also listen to the older senders (NeuroX_Final_Sender, wheelchair box)
 static const uint8_t  PIN_L1 = 19, PIN_L2 = 18;     // left motors  (IN1, IN2)
 static const uint8_t  PIN_R1 = 5,  PIN_R2 = 21;     // right motors (IN3, IN4)
 static const uint8_t  PIN_LED = 2;
@@ -50,6 +52,7 @@ static const uint32_t MAX_MOVE_MS    = 1500;
 static const uint32_t BRAKE_MS       = 150;
 static const uint32_t OWNER_MS       = 5000;
 static const uint32_t STATUS_MS      = 2000;
+static const uint32_t HINT_MS        = 10000;
 static const uint32_t ANSWER_MS      = 500;
 static const uint8_t  BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -59,15 +62,18 @@ struct __attribute__((packed)) CarAnswer { uint8_t magic0, magic1, lossPct, cmd,
 // written by the radio task, read by loop(): always under the lock
 static portMUX_TYPE rxLock = portMUX_INITIALIZER_UNLOCKED;
 static char     rxCmd = 'S';
-static uint32_t rxMs = 0, rxGood = 0, rxBad = 0, rxLost = 0, rxOther = 0;
+static uint32_t rxMs = 0, rxGood = 0, rxBad = 0, rxLost = 0, rxOther = 0, rxOld = 0;
 static bool     rxEver = false, rxStopSeen = false;
+static bool     ownerNew = false;                   // the sender we listen to is a car sender (6-byte packets)
+static uint8_t  ownerCount = 0;                     // goes up every time another sender takes over
 static uint8_t  rxSeq = 0;
 static uint8_t  owner[6] = {0, 0, 0, 0, 0, 0};
 
 static Preferences prefs;
 static bool flipL = false, flipR = false, swapLR = false;
 static char nowCmd = 'S', lastDir = 'S';
-static uint32_t moveMs = 0, dirEndMs = 0, statusMs = 0, ledMs = 0, testUntilMs = 0, answerMs = 0, ansGood = 0, ansLost = 0;
+static uint32_t moveMs = 0, dirEndMs = 0, statusMs = 0, ledMs = 0, testUntilMs = 0, answerMs = 0, ansGood = 0, ansLost = 0, hintMs = 0, oldSeen = 0;
+static uint8_t ownerSeen = 0;
 static bool canAnswer = false;
 static bool armed = false, stuck = false, linkUp = false, ledOn = false;
 static char testCmd = 'S';
@@ -114,10 +120,14 @@ static void onPacket(const uint8_t *mac, const uint8_t *data, int len) {
   bool ok = (newer || older) && p.magic0 == 'N' && p.magic1 == 'X' && (isDir((char)p.cmd) || p.cmd == 'S');
   if (newer) ok = ok && p.device == 'C' && p.check == (uint8_t)(0x5A ^ p.cmd ^ p.seq ^ 'C');
   portENTER_CRITICAL(&rxLock);
+  const bool same = rxEver && memcmp(owner, mac, 6) == 0;
+  const bool busy = rxEver && (uint32_t)(now - rxMs) < OWNER_MS && !(newer && !ownerNew);    // a car sender never has to wait for an older one
   if (!ok) rxBad = rxBad + 1;
-  else if (rxEver && memcmp(owner, mac, 6) != 0 && (uint32_t)(now - rxMs) < OWNER_MS) rxOther = rxOther + 1;
+  else if (older && !OLD_SENDERS) rxOld = rxOld + 1;
+  else if (!same && busy) rxOther = rxOther + 1;
   else {
-    if (!rxEver || memcmp(owner, mac, 6) != 0) { memcpy(owner, mac, 6); rxSeq = (uint8_t)(p.seq - 1); rxStopSeen = false; }
+    if (!same) { memcpy(owner, mac, 6); rxSeq = (uint8_t)(p.seq - 1); rxStopSeen = false; ownerCount = (uint8_t)(ownerCount + 1); }
+    ownerNew = newer;
     const uint8_t gap = (uint8_t)(p.seq - rxSeq - 1);
     if (gap < 50) rxLost = rxLost + gap;
     rxSeq = p.seq;
@@ -162,7 +172,7 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n===== NeuroX Car Receiver v14.1 (ESP32 + L298N) =====");
+  Serial.println("\n===== NeuroX Car Receiver v14.2 (ESP32 + L298N) =====");
   if (esp_reset_reason() == ESP_RST_BROWNOUT)
     Serial.println("[WARN] the battery voltage dropped too far when the motors started (brownout) - charge it or use a stronger one");
   if (prefs.begin("nxcar", false)) {
@@ -194,12 +204,13 @@ void setup() {
 void loop() {
   portENTER_CRITICAL(&rxLock);
   const bool ever = rxEver, stopSeen = rxStopSeen;
-  const uint32_t last = rxMs, good = rxGood, bad = rxBad, lost = rxLost, other = rxOther;
+  const uint32_t last = rxMs, good = rxGood, bad = rxBad, lost = rxLost, other = rxOther, old = rxOld;
   const char cmd = rxCmd;
-  const uint8_t tag0 = owner[4], tag1 = owner[5];
+  const uint8_t tag0 = owner[4], tag1 = owner[5], who = ownerCount;
   portEXIT_CRITICAL(&rxLock);
   const uint32_t now = (uint32_t)millis();          // read AFTER the copy, so 'last' is never in the future
 
+  if (who != ownerSeen) { ownerSeen = who; armed = false; }     // another sender: it has to say S first, too
   const bool fresh = ever && (uint32_t)(now - last) <= FAILSAFE_MS;
   if (fresh != linkUp) {
     linkUp = fresh;
@@ -242,6 +253,11 @@ void loop() {
     statusMs = now;
     Serial.printf("[STAT] link %s | %s | packets %lu, lost %.1f %%, bad %lu, other sender %lu\n", linkUp ? "OK" : "none", cmdName(nowCmd),
                   (unsigned long)good, good + lost ? 100.0 * (double)lost / (double)(good + lost) : 0.0, (unsigned long)bad, (unsigned long)other);
+    if (old != oldSeen && !linkUp && (uint32_t)(now - hintMs) >= HINT_MS) {
+      hintMs = now;
+      Serial.println("[LINK] I hear the wheelchair box or an older sender: ignored. To use it, set OLD_SENDERS = true at the top");
+    }
+    oldSeen = old;
   }
   while (Serial.available() > 0) onKey((char)Serial.read());
   delay(2);

@@ -23,6 +23,7 @@ struct Key{ double t; char c; bool sent; }; static std::vector<Key> keys;
 int HS::available(){ for(auto&k:keys) if(!k.sent && g_us/1e6>=k.t) return 1; return 0; }
 int HS::read(){ for(auto&k:keys) if(!k.sent && g_us/1e6>=k.t){ k.sent=true; return k.c; } return -1; }
 static bool lineStart=true;
+int HS::availableForWrite(){ return 256; }
 size_t HS::write(const uint8_t* d,size_t n){
   static int ts=getenv("TSLOG")?1:0;
   if(!ts){ fwrite(d,1,n,stdout); return n; }

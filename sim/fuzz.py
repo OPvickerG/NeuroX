@@ -1,5 +1,6 @@
-"""chaos: random gestures, keys, button presses, cables, pads, glitches and slow serial at random times, with memory and overflow checks.
-build first:  g++ -std=gnu++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -w -I. -include Arduino.h harness7.cpp fw_v142.cpp -o sim_asan
+"""chaos: random gestures, keys, button presses, cables, pads, glitches, slow serial, tense jaw, frowns, mains hum, swapped electrodes and
+signals that change on the way, at random times, with memory and overflow checks.
+build first:  g++ -std=gnu++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -w -I. -include Arduino.h harness7.cpp fw_NAME.cpp -o sim_asan      (fw_NAME.cpp comes from build.sh)
 usage: python3 fuzz.py ./sim_asan 200"""
 import sys,os,re,random
 import fast
@@ -18,8 +19,14 @@ def one(s):
         t+=r.expovariate(1/ (2.0 if calm else .5))
     x={'OFFM':str(r.randrange(4)),'TXRATE':str(r.choice((0,11520,3000,200))),'NVS_OUT':f'/tmp/fz{s%4}.bin'}
     if r.random()<.5 and os.path.exists(f'/tmp/fz{s%4}.bin'): x['NVS_IN']=f'/tmp/fz{s%4}.bin'
+    r2=random.Random(s*13+5)                         # (own dice: older chaos sessions stay the same)
+    if r2.random()<.5: ev+=[f'J{r2.choice((30,80,200))}:{r2.choice((3,10,25))}@{r2.uniform(5,T):.2f}' for _ in range(r2.randrange(1,5))]
+    if r2.random()<.4: x['FQE']=str(r2.choice((40,100,250))); ev+=[f'q{r2.choice((4,12,30))}@{r2.uniform(5,T):.2f}' for _ in range(r2.randrange(1,4))]
+    if r2.random()<.3: x.update(MAINS=str(r2.choice((200,600,1500))),HUMF=str(r2.choice((49.7,50,50.2))),HUM3='0.1')
+    if r2.random()<.3: x['FLIPV']='1'
+    if r2.random()<.5: x.update(DRT=str(r2.uniform(5,T)),DRE=str(r2.choice((.4,.7,1.5,3))),DRJ=str(r2.choice((.4,.7,1.5,3))),DRN=str(r2.choice((1,2,4))),DRM=str(r2.choice((0,300,900))),DRW=str(r2.choice((0,100,400))))
     if r.random()<.3: x.update(T0MS='4224967',TJUMP=str(r.choice((499,999))))
-    pf=f'/tmp/fz_{s}.txt'; q=subprocess.run([exe],env=dict(os.environ,**e,SEED=str(s),TSLOG='1',SCHED=','.join(ev+[f'Kh@{T+1}']),PKT_OUT=pf,**x),capture_output=True,text=True,errors='replace')
+    pf=f'/tmp/fz_{s}.txt'; q=subprocess.run([exe],env={**os.environ,**e,**x,'SEED':str(s),'TSLOG':'1','SCHED':','.join(ev+[f'Kh@{T+1}']),'PKT_OUT':pf},capture_output=True,text=True,errors='replace')
     P=[(int(l.split()[0])/1e6,l.split()[1]) for l in open(pf)]; os.remove(pf); bad=[]
     if q.returncode or 'runtime error' in q.stderr or 'Sanitizer' in q.stderr: bad.append('CRASH '+q.stderr[:300].replace('\n',' '))
     st='S';t0=0; gaps=[b[0]-a[0] for a,b in zip(P,P[1:])]

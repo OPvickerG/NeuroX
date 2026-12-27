@@ -5,10 +5,13 @@
 #include <cstdlib>
 uint32_t g_ms = 0; int g_dig[64]; uint32_t g_duty[64]; bool g_attached[64]; HWSerial Serial; WiFiClass WiFi; EspClass ESP; esp_now_recv_cb_t g_recv = nullptr;
 void (*g_onPin)() = nullptr; void (*g_onSend)(const uint8_t *, int) = nullptr;
-#include "../NeuroX_Car_Receiver.ino"
+#ifndef SKETCH
+#define SKETCH "../NeuroX_Car_Receiver.ino"
+#endif
+#include SKETCH
 static int fails = 0, checks = 0; static uint8_t sq = 0;
 #define CHECK(c, ...) do { ++checks; if (!(c)) { ++fails; printf("  FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
-static uint8_t ME[6] = {1, 2, 3, 4, 5, 6}, OTHER[6] = {9, 9, 9, 9, 9, 9};
+static uint8_t ME[6] = {1, 2, 3, 4, 5, 6}, OTHER[6] = {9, 9, 9, 9, 9, 9}, BOX[6] = {7, 7, 7, 7, 7, 7};
 static bool legacy = false;     // true = 4-byte packets of the older senders
 static void pkt(char c, uint8_t *mac = ME) { uint8_t d[6] = {'N', 'X', (uint8_t)c, sq, 'C', (uint8_t)(0x5A ^ c ^ sq ^ 'C')}; ++sq; esp_now_recv_info_t i = {mac}; g_recv(&i, d, legacy ? 4 : 6); }
 static int answers = 0; static uint8_t lastAns[6]; static void onSend(const uint8_t *d, int n) { if (n == 6) { ++answers; memcpy(lastAns, d, 6); } }
@@ -22,6 +25,10 @@ static void step() { loop(); const char s = state(); if (s != prev) { if (prev !
     if (s != 'S') { if (lastMove != 'S' && s != lastMove) minGap = std::min(minGap, g_ms - lastMoveEnd); if (prev != 'S') minGap = 0; started = g_ms; } prev = s; } }
 static void run(uint32_t ms, char send = 0, uint32_t every = 80, double loss = 0, uint8_t *mac = ME) {
   const uint32_t t0 = g_ms; uint32_t nx = g_ms; while (g_ms - t0 < ms) { if (send && (int32_t)(g_ms - nx) >= 0) { nx += every; if (rand() / (double)RAND_MAX >= loss) pkt(send, mac); else ++sq; } step(); } }
+static uint8_t bq = 0;
+static void box(char c) { uint8_t d[4] = {'N', 'X', (uint8_t)c, bq}; ++bq; esp_now_recv_info_t i = {BOX}; g_recv(&i, d, 4); }      // wheelchair box: 4 bytes, no 'C'
+// both repeat their command every 80 ms, 0 = switched off. Returns how long the car moved
+static uint32_t both(uint32_t ms, char mine, char chair) { const uint32_t t0 = g_ms; uint32_t a = g_ms, b = g_ms + 40, moved = 0; while (g_ms - t0 < ms) { if (mine && (int32_t)(g_ms - a) >= 0) { a += 80; pkt(mine); } if (chair && (int32_t)(g_ms - b) >= 0) { b += 80; box(chair); } const uint32_t q = g_ms; step(); if (state() != 'S') moved += g_ms - q; } return moved; }
 int main() {
   Serial.quiet = true; g_onPin = pinHook; g_onSend = onSend; setup();
   printf("1 power-on: motors off\n"); run(1000); CHECK(state() == 'S', "moving at boot");
@@ -47,7 +54,12 @@ int main() {
   CHECK(Preferences::m()["set"] == 4, "not saved"); Serial.in.push_back('3'); run(20); run(300, 'S'); Serial.in.push_back('f'); run(100, 'S'); CHECK(state() == 'S', "test key worked while the sender is connected");
   printf("15 clock overflow after 49 days\n"); g_ms = 0xFFFFFF00u; portENTER_CRITICAL(&rxLock); rxMs = g_ms; portEXIT_CRITICAL(&rxLock); run(300, 'S'); run(300, 'F'); CHECK(state() == 'F', "no drive across the overflow"); run(700); CHECK(state() == 'S', "failsafe broken across the overflow");
   printf("16 answers the sender twice a second, with its address tag and the real loss\n"); run(1000, 'S'); answers = 0; run(5000, 'S', 80, 0.3); CHECK(answers >= 9 && answers <= 11, "%d answers in 5 s", answers); CHECK(lastAns[0] == 'N' && lastAns[1] == 'K' && lastAns[4] == ME[4] && lastAns[5] == ME[5], "wrong answer"); CHECK(lastAns[2] > 0 && lastAns[2] < 80, "loss %u %%", lastAns[2]); run(1500); answers = 0; run(3000); CHECK(answers == 0, "answers without a sender");
-  printf("17 newer packets: wrong device or wrong check byte is refused, older 4-byte packets still work\n"); run(300, 'S'); { uint32_t b = rxBad; esp_now_recv_info_t i = {ME}; uint8_t w[6] = {'N', 'X', 'F', sq, 'W', (uint8_t)(0x5A ^ 'F' ^ sq ^ 'W')}, z[6] = {'N', 'X', 'F', sq, 'C', 0}; g_recv(&i, w, 6); g_recv(&i, z, 6); step(); step(); CHECK(rxBad == b + 2 && state() == 'S', "accepted"); }
-  legacy = true; run(300, 'S'); run(200, 'F'); CHECK(state() == 'F', "older sender does not drive"); run(200, 'S'); legacy = false; run(200, 'S');
-  printf("\n%d checks, %d failed\n", checks, fails); return fails != 0;
+  printf("17 newer packets: wrong device or wrong check byte is refused, older 4-byte packets only with OLD_SENDERS\n"); run(300, 'S'); { uint32_t b = rxBad; esp_now_recv_info_t i = {ME}; uint8_t w[6] = {'N', 'X', 'F', sq, 'W', (uint8_t)(0x5A ^ 'F' ^ sq ^ 'W')}, z[6] = {'N', 'X', 'F', sq, 'C', 0}; g_recv(&i, w, 6); g_recv(&i, z, 6); step(); step(); CHECK(rxBad == b + 2 && state() == 'S', "accepted"); }
+  legacy = true; run(300, 'S'); run(200, 'F'); CHECK(state() == (OLD_SENDERS ? 'F' : 'S'), "older sender: %c", state()); run(200, 'S'); legacy = false; run(200, 'S');
+  printf("18 the wheelchair box is on the air too\n");
+  run(6000); both(3000, 0, 'S'); both(1000, 'S', 'S'); { uint32_t m = both(400, 'F', 'S'); CHECK(m > 330 && state() == 'F', "box first, then the S3: moved %u ms", m); } both(500, 'S', 'S');
+  both(10000, 0, 'S'); both(1000, 'S', 'S'); { uint32_t m = both(400, 'F', 'S'); CHECK(m > 330, "S3 back after 10 s: moved %u ms", m); } both(500, 'S', 'S');
+  both(8000, 0, 'S'); { uint32_t m = both(1000, 0, 'F'); CHECK(OLD_SENDERS ? m > 800 : m == 0, "somebody drives the wheelchair: the car moved %u ms", m); } both(500, 0, 'S');
+  both(8000, 0, 'S'); both(300, 0, 'F'); { uint32_t m = both(600, 'F', 'F'); CHECK(m < 20, "S3 takes over with F: moved %u ms before it said S", m); } both(300, 'S', 'F'); { uint32_t m = both(400, 'F', 'S'); CHECK(m > 330, "S3 in charge: moved %u ms", m); } both(500, 'S', 0);
+  printf("\n%d checks, %d failed (OLD_SENDERS = %s)\n", checks, fails, OLD_SENDERS ? "true" : "false"); return fails != 0;
 }

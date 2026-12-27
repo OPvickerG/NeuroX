@@ -18,4 +18,4 @@ struct HS{void begin(unsigned long){} int available(); int read(); int available
 extern HS Serial;
 
 double ledcSetup(uint8_t ch, double f, uint8_t bits); void ledcAttachPin(uint8_t pin, uint8_t ch); void ledcWrite(uint8_t ch, uint32_t duty);
-inline void neopixelWrite(uint8_t,uint8_t,uint8_t,uint8_t){}
+inline void (*g_rgb)(uint8_t,uint8_t,uint8_t) = nullptr; inline void neopixelWrite(uint8_t,uint8_t r,uint8_t g,uint8_t b){ if(g_rgb) g_rgb(r,g,b); }

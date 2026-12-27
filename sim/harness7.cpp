@@ -1,6 +1,6 @@
 // harness7: the person reacts live to the firmware (AGENT=1). harness6: harness5 + per-event variation, short bites, electrode wander (see README). Runs the real sender firmware on a synthetic person (everyone model).
 // Extra person params: TRA TRF (head/eye tremor on V), TRE (tremor EMG), NYS NYF (vertical nystagmus),
-//   MAINS (50 Hz on both), BT (blink time scale), SPE SPD (spasm EMG / DC), MA (head movement), YQE YHE (yawn)
+//   J<raw EMG>:<d>@t tense jaw (temples) | MAINS (50 Hz on both), BT (blink time scale), SPE SPD (spasm EMG / DC), MA (head movement), YQE YHE (yawn)
 // Extra events: X<d>@t spasm | M<d>@t head movement | Y<d>@t yawn | H<d>@t held bite | P<pin>:<d>@t button
 // env: MODE=blink|clench  N=events  BA=blink amp  BR=blink return ratio  BE=blink EMG amp (raw)
 //      BW=blink EMG burst width (s)  JIT=amplitude jitter fraction  CE=clench EMG amp on temples (raw)
@@ -18,6 +18,7 @@
 #include <random>
 #include <vector>
 static uint64_t g_us = 0;
+void (*g_air)(const uint8_t*,int,double) = nullptr; void (*g_tick)(double) = nullptr;      // pair.cpp: the car sketch runs along
 static uint64_t g_t0us=0, TJ=0;   // TJUMP=n : during the first 10 s the clock runs through n x 71.6 min (as if the board had been on that long)
 static void jumpClock(){ static int k=0; if(TJ && k<8 && g_us>(uint64_t)((1.0+k*1.2)*1e6)){ const uint64_t part=(TJ*(k+1))/8-(TJ*k)/8; g_t0us+=part<<32; ++k; } } uint32_t micros(){ g_us += 17; return (uint32_t)(g_us+g_t0us); }
 uint32_t millis(){ jumpClock(); return (uint32_t)((g_us+g_t0us)/1000); }
@@ -46,6 +47,7 @@ void ledcWrite(uint8_t, uint32_t duty){ bool on=duty>0; if(on!=g_buzz && bzLog) 
 static void agentPkt(char c,double t); static FILE* pktOut=nullptr; static char pktLast=0;
 esp_err_t esp_now_send(const uint8_t*,const uint8_t* d,size_t n){
   if (pktOut && n>=4) fprintf(pktOut,"%llu %c %u\n",(unsigned long long)g_us,(char)d[2],(unsigned)d[3]);
+  if(g_air) g_air(d,(int)n,g_us/1e6);
   agentPkt((char)d[2],g_us/1e6); (void)pktLast; return ESP_OK; }
 static double env(const char* k,double d){ const char* v=getenv(k); return v?atof(v):d; }
 static std::mt19937_64 gen((uint64_t)env("SEED",1));
@@ -64,8 +66,13 @@ struct LF { double y1=0,y2=0,h=0; };                       // slow electrode wan
 static double lfNext(LF& s, double sd){ if(sd<=0) return 0; static std::mt19937_64 g2((uint64_t)(getenv("SEED")?atof(getenv("SEED")):1)*31337ULL+9); static std::normal_distribution<double> N(0,1);
   const double a=0.0245*4; s.y1+=a/4*(N(g2)*6.4-s.y1); s.y2+=a/4*(s.y1-s.y2); s.h+=0.003*(s.y2-s.h); return sd*2.15*(s.y2-s.h); }
 static LF lfV, lfH;
+// what changes at second DRT (after the calibration): DRE eye size, DRJ bite size, DRN noise, DRM mains hum, DRW slow wander, DRO level jump
+static double DRT=1e9, DRE=1, DRJ=1, DRN=1, DRM=0, DRW=0;
+static double dr(double t){ return t<DRT? 0 : t>DRT+2? 1 : (t-DRT)/2; }
+static double HUMF=50, HUM2=0, HUM3=0;                      // mains frequency, 2nd and 3rd overtone (part of MAINS)
+static double hum(double t,double ph){ if(MAINS==0) return 0; const double w=2*M_PI*HUMF*t+ph; return MAINS*(sin(w) + (HUM2>0? HUM2*sin(2*w+1) : 0) + (HUM3>0? HUM3*sin(3*w+2) : 0)); }
 static double vert(double t){
-  double v = VOFF + pVN*nV() + 6*sin(2*M_PI*50*t) + lfNext(lfV,VLF) + pVDR*(sin(2*M_PI*0.17*t+0.7)+0.7*sin(2*M_PI*0.53*t+2.2)+0.5*sin(2*M_PI*1.1*t+0.1));
+  const double dq=dr(t), dn=1+(DRN-1)*dq; double v = VOFF + dn*pVN*nV() + dq*(DRM*sin(2*M_PI*50*t+0.3) + DRW*(sin(2*M_PI*0.31*t)+0.6*sin(2*M_PI*0.83*t+1))) + 6*sin(2*M_PI*50*t) + lfNext(lfV,VLF) + pVDR*(sin(2*M_PI*0.17*t+0.7)+0.7*sin(2*M_PI*0.53*t+2.2)+0.5*sin(2*M_PI*1.1*t+0.1));
   for (auto&e:evs){ double x=t-e.t;
     if (e.kind==0 && x>-0.05 && x<0.6*BT*e.ts){ const double xs=x/(BT*e.ts);
       v += e.a*exp(-pow((xs-0.08)/0.045,2)) - BR*e.br*e.a*exp(-pow((xs-0.22)/0.07,2));
@@ -94,7 +101,7 @@ static double vert(double t){
     }
   }
   if (g_buzz) v += pBZV;
-  v += TRA*sin(2*M_PI*TRF*t) + NYS*sin(2*M_PI*NYF*t+1.0) + MAINS*sin(2*M_PI*50*t);
+  v += TRA*sin(2*M_PI*TRF*t) + NYS*sin(2*M_PI*NYF*t+1.0) + hum(t,0);
   if (TRE>0) v += TRE*std::max(0.0,sin(2*M_PI*TRF*t))*emgSig(gTf,gTp,t);
   return v<0?0:v>4095?4095:v;
 }
@@ -105,7 +112,7 @@ static double faulty(double v,double t,char pad,char gl){
     if(f.k==gl) v+=450*emgSig(gTf,gTp,t); if(f.k==(pad=='o'?'u':'U') && fmod(t-f.t,0.10)<CLIPW) v=4095; }
   return v<0?0:v>4095?4095:v; }
 static double horiz(double t){
-  double v = HOFF + pHN*nH() + lfNext(lfH,HLF) + pHDR*(sin(2*M_PI*0.11*t+1.3)+0.6*sin(2*M_PI*0.37*t+0.4)+0.4*sin(2*M_PI*0.83*t+2.1));
+  const double dq=dr(t), dn=1+(DRN-1)*dq; double v = HOFF + dn*pHN*nH() + dq*(DRM*sin(2*M_PI*50*t+0.9) + DRW*sin(2*M_PI*0.27*t+2)) + lfNext(lfH,HLF) + pHDR*(sin(2*M_PI*0.11*t+1.3)+0.6*sin(2*M_PI*0.37*t+0.4)+0.4*sin(2*M_PI*0.83*t+2.1));
   for (auto&e:evs){ double x=t-e.t;
     if (e.kind==1 && x>0 && x<e.dur){ const double CDUR=e.dur, rl=std::min(0.1,0.4*CDUR); double en=(x<0.05? x/0.05 : x>CDUR-rl? (CDUR-x)/rl : 1.0); v += en*e.e*emgSig(e.fH,e.pH,t); } // temporalis
     if (e.kind==8 && x>0 && x<1.6){ double up=1.0/(1.0+exp(-(x-0.03)/0.012)), dn=1.0/(1.0+exp(-(x-1.23)/0.012)); v += e.a*(up-dn); }
@@ -118,14 +125,17 @@ static double horiz(double t){
     if (e.kind==13 && x>0 && x<e.a){ double en=(x<0.04? x/0.04 : x>e.a-0.08? std::max(0.0,(e.a-x)/0.08) : 1.0); v += en*e.e*emgSig(e.fH,e.pH,t); }
     if (e.kind==10 && x>0 && x<e.a) v += 0.3*MA*sin(2*M_PI*1.1*x+0.5) + 0.25*MA*0.3*emgSig(e.fH,e.pH,t);
     if (e.kind==14 && x>0 && x<e.a){ double en=(x<0.6? x/0.6 : x>e.a-0.5? std::max(0.0,(e.a-x)/0.5) : 1.0); v += en*YHE*emgSig(e.fH,e.pH,t); }
+    if (e.kind==15 && x>0 && x<e.a){ double en=(x<0.3? x/0.3 : x>e.a-0.3? std::max(0.0,(e.a-x)/0.3) : 1.0); v += en*e.e*emgSig(e.fH,e.pH,t); }   // teeth lightly pressed together
   }
   if (g_buzz) v += pBZH;
-  v += MAINS*sin(2*M_PI*50*t+0.4) + 0.3*TRA*sin(2*M_PI*TRF*t+0.3);
+  v += hum(t,0.4) + 0.3*TRA*sin(2*M_PI*TRF*t+0.3);
   if (TRE>0) v += 1.3*TRE*std::max(0.0,sin(2*M_PI*TRF*t))*emgSig(gTf,gTp,t);
   return v<0?0:v>4095?4095:v;
 }
 static std::vector<std::pair<int,int>> rep; static bool repOn=false;   // REPLAY=file: a real recording (key x), lines R<V*4>,<H*4>
-int analogRead(uint8_t pin){ double t=g_us/1e6; if(repOn){ static size_t i=0; static int k=0; if(rep.empty()) return 2048; const auto& s=rep[std::min(i,rep.size()-1)]; const int v=pin==1?s.first:s.second, o=v/4+((k%4)<(v%4)?1:0); if(++k==8){ k=0; ++i; } return o; } return (int)lround(faults.empty()? (pin==1? vert(t) : horiz(t)) : pin==1? faulty(vert(t),t,'o','g') : faulty(horiz(t),t,'O','G')); }
+int analogRead(uint8_t pin){ double t=g_us/1e6; if(repOn){ static size_t i=0; static int k=0; if(rep.empty()) return 2048; const auto& s=rep[std::min(i,rep.size()-1)]; const int v=pin==1?s.first:s.second, o=v/4+((k%4)<(v%4)?1:0); if(++k==8){ k=0; ++i; } return o; } double v=faults.empty()? (pin==1? vert(t) : horiz(t)) : pin==1? faulty(vert(t),t,'o','g') : faulty(horiz(t),t,'O','G');
+  static const bool FV=getenv("FLIPV"), FH=getenv("FLIPH"); if(pin==1? FV : FH){ v=2*(pin==1? VOFF : HOFF)-v; v= v<0?0: v>4095?4095:v; }      // FLIPV / FLIPH: the two electrodes of a pill the wrong way round
+  return (int)lround(v); }
 void setup(); void loop();
 static double tEnd=0;
 static void addEvent(const std::string& it){          // one schedule item, e.g. "B@12.3"
@@ -146,6 +156,7 @@ static void addEvent(const std::string& it){          // one schedule item, e.g.
       else if (it[0]=='M') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,10,d,0,{},{},{},{}}); }
       else if (it[0]=='Y') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,14,d,0,{},{},{},{}}); }
       else if (it[0]=='P') { size_t c=it.find(':'); int pin=atoi(it.substr(1,c-1).c_str()); double d=atof(it.substr(c+1,at-c-1).c_str()); btns.push_back({t,d,pin}); }
+      else if (it[0]=='J') { size_t c=it.find(':'); double am=atof(it.substr(1,c-1).c_str()); evs.push_back(Ev{t,15,atof(it.substr(c+1,at-c-1).c_str()),am,{},{},{},{}}); }
       else if (it[0]=='K') keys.push_back({t,it[1],false});
       else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g'||it[0]=='u'||it[0]=='U'||it[0]=='n'||it[0]=='N') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
 }
@@ -176,8 +187,15 @@ static const char* KN[4]={"B","BB","C","CC"}; static const char KE[4]={'R','<','
 static void agentPkt(char c,double t){ if(!AGENT) return; if(c!=mvLast && c!='S'){ mv.push_back({t,c}); if(aState==5) nLifeMv++; } mvLast=c; }
 static void agentLine(const std::string& l,double t){
   auto has=[&](const char* s){ return l.find(s)!=std::string::npos; };
-  if(has("[AUTO] BLINK")) put("B@%.3f",t+aReact);
-  else if(has("[AUTO] CLENCH")) put("C%.3f@%.3f",aCalCD,t+aReact);
+  static const double SLOP=env("SLOP",0); const bool pb=has("[AUTO] BLINK"), pc=has("[AUTO] CLENCH");      // SLOP: how often you get a calibration prompt wrong
+  if((pb||pc) && SLOP>0 && A.u(0,1)<SLOP){ const int w=(int)A.u(0,4.999); const double q=t+aReact;
+    if(w==0){}                                                                                              // nothing
+    else if(w==1){ if(pb){ put("B@%.3f",q); put("B@%.3f",q+.45); } else { put("C%.3f@%.3f",aCalCD,q); put("C%.3f@%.3f",aCalCD,q+aCalCD+.3); } }     // twice
+    else if(w==2){ if(pb) put("C%.3f@%.3f",aCalCD,q); else put("B@%.3f",q); }                               // the other gesture
+    else if(w==3){ if(pb) put("B@%.3f",q+A.u(.8,1.8)); else put("C%.3f@%.3f",aCalCD,q+A.u(.8,1.8)); }       // late
+    else { if(pb) put("b@%.3f",q); else put("C%.3f@%.3f",aCalCD*.4,q); } }                                  // much too weak / short
+  else if(pb) put("B@%.3f",t+aReact);
+  else if(pc) put("C%.3f@%.3f",aCalCD,t+aReact);
   else if(has("[AUTO] CLOSE")) put("Q%.2f@%.3f",3.0+0.5*aReact,t+aReact);
   else if(has("[AUTO]") && has("CALIBRATION")) nCalTry++;
   else if(has("calibrated for you")) aGoodCal=true;
@@ -251,6 +269,7 @@ int main(){
       else if (it[0]=='Y') { double d=atof(it.substr(1,at-1).c_str()); evs.push_back(Ev{t,14,d,0,{},{},{},{}}); }
       else if (it[0]=='P') { size_t c=it.find(':'); int pin=atoi(it.substr(1,c-1).c_str()); double d=atof(it.substr(c+1,at-c-1).c_str()); btns.push_back({t,d,pin}); }
       else if (it[0]=='O'||it[0]=='o'||it[0]=='G'||it[0]=='g'||it[0]=='u'||it[0]=='U'||it[0]=='n'||it[0]=='N') faults.push_back({t,atof(it.substr(1,at-1).c_str()),it[0]});
+      else if (it[0]=='J') { size_t c=it.find(':'); double am=atof(it.substr(1,c-1).c_str()); evs.push_back(Ev{t,15,atof(it.substr(c+1,at-c-1).c_str()),am,{},{},{},{}}); }
       else if (it[0]=='K') keys.push_back({t,it[1],false}); }
   } else {
     for (int i=0;i<N;i++){ double t=8.0+i*2.6; if (clench) evs.push_back(Ev{t,1,0,CE*J(gen),{},{},{},{}}); else evs.push_back(Ev{t,0,BA*J(gen),BE*J(gen),{},{},{},{}}); }
@@ -258,7 +277,10 @@ int main(){
   { std::uniform_real_distribution<double> F(40.0,150.0), P(0.0,2*M_PI);
     for (auto&e:evs){ std::mt19937_64 eg((uint64_t)env("SEED",1)*2654435761ULL + (uint64_t)llround(e.t*1000.0)*104729ULL + (uint64_t)e.kind);
       for(int k=0;k<10;k++){ e.fV[k]=F(eg); e.pV[k]=P(eg); e.fH[k]=F(eg); e.pH[k]=P(eg); } } }
+  HUMF=env("HUMF",50); HUM2=env("HUM2",0); HUM3=env("HUM3",0);
+  DRT=env("DRT",1e9); DRE=env("DRE",1); DRJ=env("DRJ",1); DRN=env("DRN",1); DRM=env("DRM",0); DRW=env("DRW",0);
   for (auto&e:evs){                                          // harness6: no two blinks / bites are the same
+    if (e.t>DRT){ if(e.kind==0){ e.a*=DRE; e.e*=DRE; } if(e.kind==1) e.e*=DRJ; }
     std::mt19937_64 eg((uint64_t)env("SEED",1)*911382323ULL + (uint64_t)llround(e.t*1000.0)*972663749ULL + (uint64_t)e.kind); std::normal_distribution<double> N(0,1);
     if (e.kind==1){ e.dur=(e.a>0?e.a:CDUR); if(CDJ>0) e.dur*=exp(CDJ*N(eg)); }
     if (EVJ>0){
@@ -279,8 +301,8 @@ int main(){
     aBlink=env("A_blink",15); aSlow=env("A_slow",0); aCalCD=env("A_calcd",CDUR); aStyle=(int)env("A_style",0); LIFE=env("LIFE_S",240); ROUNDS=(int)env("ROUNDS",3); if(getenv("A_inv")) aInv=getenv("A_inv"); }
   if(getenv("REPLAY")){ repOn=true; FILE* f=fopen(getenv("REPLAY"),"r"); char b[256]; int v,hh; while(f&&fgets(b,256,f)) { unsigned q; if(sscanf(b,"R%u,%d,%d",&q,&v,&hh)==3){ static long last=-1; long gap= last<0?1:(long)((q-(unsigned)last)&4095u); if(gap<1||gap>2000) gap=1; for(long k=1;k<gap;k++) rep.push_back(rep.empty()?std::make_pair(v,hh):rep.back()); last=q; rep.push_back({v,hh}); } else if(sscanf(b,"R%d,%d",&v,&hh)==2) rep.push_back({v,hh}); } if(f) fclose(f); tEnd=rep.size()/256.0; }
   setup();
-  if(AGENT){ uint64_t next=0; while(true){ loop(); if(g_us>=next){ next=g_us+10000; const double t=g_us/1e6; if(!agentStep(t)) break; if(evs.size()>40){ size_t w=0; for(size_t i=0;i<evs.size();i++) if(evs[i].t>t-10.0) evs[w++]=evs[i]; evs.resize(w); } } } agentReport(); return 0; }
-  while (g_us < (uint64_t)(tEnd*1e6)) loop();
+  if(AGENT){ uint64_t next=0; while(true){ loop(); if(g_tick) g_tick(g_us/1e6); if(g_us>=next){ next=g_us+10000; const double t=g_us/1e6; if(!agentStep(t)) break; if(evs.size()>40){ size_t w=0; for(size_t i=0;i<evs.size();i++) if(evs[i].t>t-10.0) evs[w++]=evs[i]; evs.resize(w); } } } agentReport(); return 0; }
+  while (g_us < (uint64_t)(tEnd*1e6)) { loop(); if(g_tick) g_tick(g_us/1e6); }
   if (getenv("NVS_OUT")) { FILE* f=fopen(getenv("NVS_OUT"),"wb");
     for (auto& kv: Preferences::store()) { uint32_t kl=kv.first.size(), vl=kv.second.size();
       fwrite(&kl,4,1,f); fwrite(kv.first.data(),1,kl,f); fwrite(&vl,4,1,f); fwrite(kv.second.data(),1,vl,f); }
