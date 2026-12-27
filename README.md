@@ -484,6 +484,7 @@ The logo pack (`logo/`) has:
 ```
 NeuroX/
 ├── README.md
+├── LICENSE                           MIT
 ├── firmware/
 │   ├── NeuroX_Car_Sender/            ⭐ car, final: ESP32-S3 + 2 BioAmp pills only (v14.4)
 │   ├── NeuroX_Car_Receiver/          ⭐ car, final: ESP32 + L298N (v14.2)
@@ -558,6 +559,6 @@ NeuroX is a student / maker research project. **It is not a medical device** and
 - Fonts: Orbitron and Rajdhani (SIL Open Font License).
 - Tools: Arduino-ESP32, OpenSCAD, CadQuery, Bambu Studio.
 
-**License:** _add one before publishing (e.g. MIT for code, CC BY-SA for hardware)._
+**License:** [MIT](LICENSE). It covers everything made for NeuroX: code, PCB, 3D files, docs and logo. The two fonts keep their own license (see above).
 
 **Author:** Gurnihaal Singh · Built with ❤️ for hands-free mobility.
