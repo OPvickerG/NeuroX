@@ -1,6 +1,8 @@
 # Car firmware v14: test results
 
-*v14.2 (27 Dec 2026): sender only, the car sketch stays v14.1. See "v14.2: second review" at the end.*
+*v14.3 (27 Dec 2026): sender only, the car sketch stays v14.1. See "v14.3: third review" at the end.*
+
+*v14.2 (27 Dec 2026): sender only. See "v14.2: second review" below.*
 
 *v14.1 (26 Dec 2026): driving is the same as v14.0, faults are handled much better. See "v14.1: outside review" below.*
 
@@ -144,3 +146,33 @@ other days 96.0 %, tired 93.6 %, sweaty 95.4 %, rushed 96.1 %, 200 people 91.4 %
 
 Still open: a jerk on the temple cable that is big (about 0.8 V) but does not reach the end of the range looks like a
 bite and can give one short forward move. Taping the cables down is the best protection.
+
+## v14.3: third review
+
+A third review of v14.2 listed 7 points. All were tried on v14.2 first. Tests: `sim/review3.py`.
+
+| Test | v14.2 | **v14.3** |
+|---|---|---|
+| Unwanted moves when the signal is cut off right at the peak of a soft blink | 15 of 120 | **4 of 120** |
+| - of a cable jerk | 52 of 120 | **4 of 120** |
+| - of a firm blink (that blink is spoiled, so nothing should come) | 43 of 120 | **4 of 120** |
+| - with nothing else going on (background) | 2 of 120 | **2 of 120** |
+| A real blink 0.8 s after a cut-off moment still counts | 90 of 96 | **90 of 96** |
+| Forehead cut off at every calibration bite: measured forehead strength, compared with a clean calibration | 2.1 - 3.6 x | **0.6 - 1.1 x** |
+| Clench read from the forehead, temple pad comes off during the unlock squeeze: opens while the eyes are still squeezed | 11 of 11 | **0 of 11** |
+| New board, calibration skipped, very hard blinks: counted | 1 of 5 | **5 of 5** |
+| A spike every 0.5 s in the blink step: time until the next prompt | 56 s | **11 s** |
+
+Driving is the same as v14.2 in all 710 new sessions, run with both versions (real you 89.8 %, everything mixed 90.2 %,
+exact 96.5 %, other days 97.2 %, tired 93.9 %, sweaty 96.9 %, rushed 96.8 %, 150 people 92.6 %). Chaos: 300 new random
+sessions with memory checking on, 0 problems. Among the 150 strangers there were 2 unwanted unlocks, with both versions.
+
+| Point | Verdict | What was done |
+|---|---|---|
+| 01 ghost blink after a cut-off moment | **Real**, the important one | The blink search starts again after the pause |
+| 02 forehead cut off in the clench step | **Real**, small effect | Asked again (2 extra tries), cut-off moments never raise the value |
+| 03 temple pad and unlocking | **Real**, rare setup | The pad counts as needed whenever unlocking uses it |
+| 04 "saved" although it was not | **Real** | It says so when the flash cannot be written |
+| 05 blink size limit without calibration | **Real** | The limit is only used after a calibration, and it prints when a signal is ignored |
+| 06 blink step hangs with spikes | **Real** | After 8 s it says what is wrong and asks again |
+| 07 small items | Partly | Both values are printed when both signals are stuck. Two senders on one car is still **wrong**: the car locks to the first one it hears. The limits need a recording from the real pills (key `x`). |

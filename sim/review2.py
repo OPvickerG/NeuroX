@@ -44,7 +44,7 @@ def one(s):
 R=pmap(one,seeds); print(f'   same clench level as saved: {sum(a==b for a,b in R)}/{N} (saved -> after: {R[0][0]} -> {R[0][1]})')
 print('08 glitch that hovers around the bite level: which message, and do clenches work afterwards?')
 def one(s):
-    e,p=fast.params('real',s); ev,cal,_=calib(exo,e,p,s); t=cal+2; L,mv=run(exo,ev+[f'Ko@{t:.1f}']+[f'G7@{t+2:.1f}',f'g7@{t+2:.1f}']+[f'C0.25@{t+12+i*2.5:.2f}' for i in range(6)]+[f'Kh@{t+29:.1f}'],e,s); return [re.search(r'the (.*?) signal stays',l)[1] for a,l in L if 'stays high' in l],sum(c=='F' and a>t+11 for a,c in mv)
+    e,p=fast.params('real',s); ev,cal,_=calib(exo,e,p,s); t=cal+2; L,mv=run(exo,ev+[f'Ko@{t:.1f}']+[f'G7@{t+2:.1f}',f'g7@{t+2:.1f}']+[f'C0.25@{t+12+i*2.5:.2f}' for i in range(6)]+[f'Kh@{t+29:.1f}'],e,s); return [re.search(r'the (\w+) signal stays',l)[1] for a,l in L if 'stays high' in l],sum(c=='F' and a>t+11 for a,c in mv)
 R=pmap(one,seeds); print('  ',sorted(set(x for r in R for x in r[0])),f'{sum(r[1] for r in R)}/{6*N}')
 print('12 board on for 24.9 days without a clipped sample, and the 49.7-day clock overflow in the middle of driving')
 def one(a):

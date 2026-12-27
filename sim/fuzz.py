@@ -43,4 +43,4 @@ def one(s):
                 if not (on and on[-1]) and not any(-.01<=a-z<.1 for z in keys): bad.append(f'move {c} at {a:.2f} while locked')
             st=c
     return s,bad,sum(1 for a,b in zip(P,P[1:]) if a[1]=='S' and b[1]!='S')
-R=pmap(one,range(1,N+1)); B=[(s,b) for s,b,_ in R if b]; print(f'{N} chaos sessions, {sum(n for _,_,n in R)} moves: {len(B)} with a problem'); [print('  ',s,b[:3]) for s,b in B[:12]]
+S0=int(os.environ.get("FUZZ0","1")); R=pmap(one,range(S0,S0+N)); B=[(s,b) for s,b,_ in R if b]; print(f'{N} chaos sessions, {sum(n for _,_,n in R)} moves: {len(B)} with a problem'); [print('  ',s,b[:3]) for s,b in B[:12]]

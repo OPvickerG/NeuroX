@@ -1,6 +1,6 @@
 /*
  * =============================================================================
- *  NeuroX_Car_Sender.ino  -  v14.2  -  ESP32-S3 + 2 x BioAmp EXG Pill -> RC car
+ *  NeuroX_Car_Sender.ino  -  v14.3  -  ESP32-S3 + 2 x BioAmp EXG Pill -> RC car
  *
  *  ONLY THIS HARDWARE: ESP32-S3 board, 2 BioAmp EXG Pills, electrodes.
  *  No screen, no buttons, no buzzer, no other sensor.
@@ -335,6 +335,7 @@ static float jRingV[RING], jRingH[RING];
 static bool zUp = true, zOpen = false;
 static float zHi = 0, zLo = 0, zPk = 0, zRise = 0, zBase = 0;
 static uint32_t zHiN = 0, zPkN = 0;                // sample numbers
+static uint32_t eyeStartN = 0;                     // samples before this one are not part of a blink
 static bool candHave = false;
 static Blink cand;
 static bool downHave = false;                      // a possible 'downward' blink: does it come back up?
@@ -841,8 +842,9 @@ static void jawSample(float j) {
     if (h) glitchH = 0.6f * eh;                     // only the channel that is stuck, and only for now
     if (v) glitchV = 0.6f * ev;
     if (pendKind == 2) { pendKind = 0; pendBites = 0; }
-    say("[WARN] the %s signal stays high (%.0f, normal %.0f) - press those electrodes on, or calibrate again (BOOT 1.5 s)\n",
-        h && v ? "temple and forehead" : h ? "temple" : "forehead", (double)(h ? eh : ev), (double)(h ? nzH.q : nzV.q));
+    if (h) say("[WARN] the temple signal stays high (%.0f, normal %.0f)\n", (double)eh, (double)nzH.q);
+    if (v) say("[WARN] the forehead signal stays high (%.0f, normal %.0f)\n", (double)ev, (double)nzV.q);
+    say("[WARN] press those electrodes on, or calibrate again (BOOT 1.5 s)\n");
     return;
   }
   const float off = fmaxf(JAW_OFF_ON * on, JAW_OFF_PEAK * bitePeak);
@@ -879,13 +881,20 @@ static void jawSample(float j) {
 static float ringAt(uint32_t n) { return vRing[n % RING]; }
 static void eyeReset() {
   zUp = true; zOpen = false; candHave = false; downHave = false;
-  zHi = chV.eye; zHiN = sampleIndex;
+  zHi = zLo = chV.eye; zHiN = eyeStartN = sampleIndex;
   for (uint16_t i = 0; i < RING; ++i) { vRing[i] = chV.eye; }
 }
-static void eyeSkip() {                            // this sample cannot be trusted: forget any blink that is being measured
+// This sample cannot be trusted: forget the blink that is being measured AND start looking for peaks from here again.
+// (Otherwise a peak from before the pause ends right after it and comes out as a ghost blink.)
+static void eyeSkip() {
+  zUp = true;
   zOpen = candHave = downHave = false;
+  zHi = zLo = chV.eye;
+  zHiN = eyeStartN = sampleIndex;
   calmRun = 0;
   vRing[sampleIndex % RING] = chV.eye;
+  jRingV[sampleIndex % RING] = chV.jaw;
+  jRingH[sampleIndex % RING] = chH.jaw;
 }
 static void calBlink(const Blink &b, uint32_t peakN);
 
@@ -910,7 +919,10 @@ static void blinkMeasured() {                       // peak found, fall complete
   b.t60 = (float)(n - zPkN) * 1000.0f / FS_F;
   if (calPhase == CAL_BLINK) { calBlink(b, zPkN); return; }
   if (calPhase == CAL_SQUEEZE) return;
-  if (b.size > BLINK_BIGGEST * me.blinkSize) return;
+  if (calibrated && b.size > BLINK_BIGGEST * me.blinkSize) {
+    if (listening()) say("[EYE] ignored: %.0f is too big for your blink (%.0f) - cable moved?\n", (double)b.size, (double)me.blinkSize);
+    return;
+  }
   if (b.t60 > BLINK_SLOWEST * (float)BLINK_T60_MS * me.blinkSpeed) return;
   const bool low = b.peak < DOWN_PEAK_MAX * me.blinkPeak;
   if (low && (int32_t)(backUntilN - zPkN) > 0) return;                       // the way back up of a downward blink
@@ -941,7 +953,7 @@ static void eyeSample(float v) {
         uint32_t w = scaled(BLINK_RISE_MS) * FS_HZ / 1000UL;
         if (w > RING - 60) w = RING - 60;
         float lo = zPk;
-        for (uint32_t k = 0; k <= w && k <= zPkN; ++k) lo = fminf(lo, ringAt(zPkN - k));
+        for (uint32_t k = 0; k <= w && k <= zPkN - eyeStartN; ++k) lo = fminf(lo, ringAt(zPkN - k));
         zRise = zPk - lo;
         zBase = levelBase;
       }
@@ -1136,7 +1148,9 @@ static uint8_t calTry = 0, calGot = 0, calAsked = 0;
 static bool calWait = false, calWinOpen = false, calHave = false, calSaved = false, calPaused = false;
 static uint32_t calPauseMs = 0;
 static uint8_t sqTry = 0, sqSlips = 0, calRedo = 0;
-static uint16_t winClip = 0;
+static uint16_t winCutV = 0, winCutH = 0;          // samples of this bite window that were cut off
+static bool winWasCut[2] = {false, false};
+static uint32_t calOpenMs = 0;
 static uint32_t calPromptMs = 0, calNextMs = 0, calCandMs = 0, readyMs = 0;
 static Blink calBest, calB[CAL_N];
 static float calScore = 0;
@@ -1237,7 +1251,7 @@ static void calDone(bool squeezeOk, bool good, bool usable) {
     me.unlockBite = squeezeOk ? 0 : 1;
     calibrated = true;
     if (good) calSave(); else profileSaved = false;
-    say("[AUTO] result: calibrated for you%s\n", good ? " (saved)" : ", but not perfect (NOT saved, only until you switch off) - check the electrodes if it misses you");
+    say("[AUTO] result: calibrated for you%s\n", profileSaved ? " (saved)" : good ? " (NOT saved: flash error)" : ", but not perfect (NOT saved, only until you switch off) - check the electrodes if it misses you");
   } else if (calSaved) {
     me = oldMe;
     say("[AUTO] result: not clear - using your last good calibration\n");
@@ -1309,12 +1323,15 @@ static void calCloseWindow() {
   calWinOpen = false;
   calNextMs = nowMs() + 600;
   lightCueUntilMs = nowMs();
-  if (calPhase == CAL_CLENCH && winClip > 0 && calRedo < 8) {            // cable moved: this bite was not measured properly
+  // Cut off (cable moved?): not measured properly, ask again. The forehead is only the helper signal, and a very strong
+  // bite can cut it every time, so it gets 2 extra tries, the temples 8.
+  if (calPhase == CAL_CLENCH && ((winCutH > 0 && calRedo < 8) || (winCutV > 0 && calRedo < 2))) {
     ++calRedo;
     if (calAsked > 0) --calAsked;
-    say("[AUTO] the temple signal was cut off (cable moved?) - same again\n");
+    say("[AUTO] the %s signal was cut off (cable moved?) - same again\n", winCutH > 0 ? "temple" : "forehead");
     return;
   }
+  if (calPhase == CAL_CLENCH && winCutH > 0) say("[AUTO] WARNING: the temple signal is cut off every time - tape the cable down and calibrate again\n");
   if (calPhase == CAL_CLENCH) {
     float pkV = 0.0f, pkH = 0.0f;
     for (uint16_t i = 0; i < winN; ++i) { pkV = fmaxf(pkV, winV[i]); pkH = fmaxf(pkH, winH[i]); }
@@ -1386,6 +1403,17 @@ static bool calPause() {
   }
   return false;
 }
+// One more sample for the bite window. A cut-off signal keeps the value from just before it was cut (the last 30 ms
+// before that are already disturbed, so they are replaced too).
+static void holdWindow(float *w, bool cut, uint16_t &cuts, float v, float rest) {
+  if (!cut) { w[winN] = v; return; }
+  if (cuts == 0 || !winWasCut[w == winH]) {
+    const float good = winN > 8 ? w[winN - 8] : rest;
+    for (uint16_t k = 1; k < 8 && k <= winN; ++k) w[winN - k] = good;
+  }
+  w[winN] = winN ? w[winN - 1] : rest;
+  ++cuts;
+}
 static void calSample() {
   if ((calWait && since(readyMs) >= 800) || calPhase != CAL_OFF) { if (calPause()) return; }
   if (calWait && since(readyMs) >= 800) { calStart("power-on"); return; }
@@ -1411,7 +1439,9 @@ static void calSample() {
     calWinOpen = true;
     calHave = false;
     calPromptMs = nowMs();
-    winN = winClip = 0;
+    winN = winCutV = winCutH = 0;
+    winWasCut[0] = winWasCut[1] = false;
+    calOpenMs = nowMs();
     ++calAsked;
     if (calPhase == CAL_BLINK) { say("[AUTO] BLINK now - once, firmly (%u/%u)\n", (unsigned)(calGot + 1), (unsigned)CAL_N); cue(L_BLINK, 2600); }
     else { say("[AUTO] CLENCH now - bite once, then relax (%u/%u)\n", (unsigned)(calGot + 1), (unsigned)CAL_N); cue(L_CLENCH, 3400); }
@@ -1420,16 +1450,26 @@ static void calSample() {
   }
   const uint32_t open = since(calPromptMs);
   if (calPhase == CAL_BLINK) {
-    if (before(eyeDeafUntilMs)) longer(calPromptMs, 0);                       // cut signal: this prompt starts over
+    if (before(eyeDeafUntilMs)) {                   // cut signal: this prompt starts over, but not for ever
+      if (since(calOpenMs) >= 8000) {
+        say("[AUTO] the forehead signal has spikes - press those pads on and keep the cable still\n");
+        calHave = false;
+        calCloseWindow();
+        return;
+      }
+      longer(calPromptMs, 0);
+      cue(L_BLINK, 2600);
+    }
     if (calHave && since(calCandMs) >= 500 && calBest.size >= fmaxf(5.0f * nzEye.q, 120.0f)) { calCloseWindow(); return; }
     if (open >= 2600 && !zOpen) calCloseWindow();
     return;
   }
   if (winN < 900) {                                 // while a channel is clipped (and just after), keep its last good value
     const bool cv = since(clipVMs) < 150, ch = since(clipHMs) < 150;
-    winV[winN] = cv ? (winN ? winV[winN - 1] : nzV.q) : chV.jaw;
-    winH[winN] = ch ? (winN ? winH[winN - 1] : nzH.q) : chH.jaw;
-    if (ch) ++winClip;
+    holdWindow(winV, cv, winCutV, chV.jaw, nzV.q);
+    holdWindow(winH, ch, winCutH, chH.jaw, nzH.q);
+    winWasCut[0] = cv;
+    winWasCut[1] = ch;
     ++winN;
   }
   float pkV = 0.0f, pkH = 0.0f;
@@ -1597,8 +1637,8 @@ static void railCheck(bool clipH, bool clipV) {
     else { chV.reset(); eyeReset(); levelBase = 0.0f; deafFor(2000); say("[INFO] forehead electrode is back\n"); }
   }
   if (railStep(clipH, satRunH, clrRunH, satH)) {
-    if (satH && me.jawSrc != SRC_FOREHEAD) padOff("TEMPLE");
-    else if (satH) say("[WARN] TEMPLE electrode loose or off (not needed for your clench)\n");
+    if (satH && padFault()) padOff("TEMPLE");
+    else if (satH) say("[WARN] TEMPLE electrode loose or off (not needed right now)\n");
     else {                                          // back: old filter tails must not look like a bite
       chH.reset();
       if (me.jawSrc != SRC_FOREHEAD || calPhase != CAL_OFF) deafFor(800);
@@ -1667,7 +1707,7 @@ static void onTick() {
 // 18. KEYS, BOOT BUTTON, STATUS
 // =============================================================================
 static void help() {
-  say("\n===== NeuroX Car Sender v14.2 (ESP32-S3 + 2 BioAmp pills) =====\n");
+  say("\n===== NeuroX Car Sender v14.3 (ESP32-S3 + 2 BioAmp pills) =====\n");
   say(" 1 clench = FORWARD | 2 clenches = RIGHT | 1 firm blink = REVERSE | 2 firm blinks = LEFT\n");
   say(" unlock: close your eyes firmly for 3 s | 3 s without a command = locked\n");
   say(" keys: a calibrate | k skip calibration | o lock/unlock | f b l r test the car | s stop\n");
