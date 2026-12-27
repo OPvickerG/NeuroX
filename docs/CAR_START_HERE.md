@@ -79,5 +79,27 @@ If an electrode comes off, the car stops and locks. Press it back on, then unloc
 
 ## 6. Make it even more you
 
-Type `x` in the S3 Serial Monitor, do 10 clenches, 10 firm blinks and sit still for a minute, then type `x` again.
+Calibrate first. Then type `x` in the S3 Serial Monitor (115200) and do this slowly, about 2 minutes:
+
+1. sit still for 20 s, blink normally
+2. 10 firm blinks, 10 clenches, 5 double blinks, 5 double clenches (2 to 3 s between them)
+3. talk for 10 s, chew for 10 s
+4. tap the temple cable, then the forehead cable
+5. last: pull one temple pad off
+
+Type `x` again to stop. If `the serial port was too slow` shows up, some lines are missing: do it again.
 Copy the whole text into a file. The simulator can replay it (`REPLAY=file`), so the levels can be tuned on your real signal.
+
+## 7. Before a demo (wheels in the air, S3 on a power bank or a laptop that is not charging)
+
+| Do this | It should |
+|---|---|
+| Switch both on | S3 light steady, not blinking. `[STAT]` says `car OK` with about 0 % lost, also at the distance of your demo |
+| Calibrate, unlock, try each command 5 times | the right move, about 9 of 10 |
+| Unlock, pull the forehead pad off | `STOP`, locked. Press it on, unlock again: works |
+| Unlock, pull a temple pad off | the same (if your clench is read from the forehead, it only prints a warning) |
+| Switch the S3 off while the car drives | the car stops within about half a second |
+| Switch the S3 off and on, short press on BOOT | skips the calibration, your saved one works |
+
+A pad counts as off when its signal hits the end of the range or hums strongly. A pad that only floats quietly may not
+be noticed. If the car does not lock in the two pad tests, make a recording (section 6) of exactly that.

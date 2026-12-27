@@ -176,3 +176,16 @@ sessions with memory checking on, 0 problems. Among the 150 strangers there were
 | 05 blink size limit without calibration | **Real** | The limit is only used after a calibration, and it prints when a signal is ignored |
 | 06 blink step hangs with spikes | **Real** | After 8 s it says what is wrong and asks again |
 | 07 small items | Partly | Both values are printed when both signals are stuck. Two senders on one car is still **wrong**: the car locks to the first one it hears. The limits need a recording from the real pills (key `x`). |
+
+## Fourth review: v14.3 stays as it is
+
+It found no real problem, only two small notes in the calibration. Both were built into a trial copy and compared (`sim/review4.py`):
+
+| Note | Verdict | Test |
+|---|---|---|
+| V143-01 temples and forehead share one counter for repeated bites | True, no effect on driving | Temple cut off at 2 bites, then the forehead at every bite: 192 of 192 clenches drive with v14.3, 192 of 192 with the change. The change only asks for 2 more bites. |
+| V143-02 edge case when the signal is cut off about 31 ms after the prompt | True, no effect | 72 calibrations: exactly the same numbers |
+
+So the sketch was not changed. The review's hardware checklist is in `docs/CAR_START_HERE.md` (section 7), with three corrections:
+2 minutes of recording instead of 20 - 30 s, `txLost` is not shown on screen (look for `the serial port was too slow`), and a pad that
+only floats quietly may not be noticed.

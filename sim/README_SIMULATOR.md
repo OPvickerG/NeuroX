@@ -61,6 +61,7 @@ Each person is built from the creator's measured face (blink size and shape, cle
 | `faults.py`, `checks.py` | Pads falling off, mains hum, glitches, a slipping pad during calibration, broken saved data, keys, BOOT button, recording and replay. Both need a second build with `RELOCK_MS = 900000000`. |
 | `review2.py` | Cable bumps and jerks, clipped bites, calibration restarted half-way, 25 and 50 days of uptime |
 | `review3.py` | Ghost blinks after a cut-off moment, clipped forehead or spikes during calibration, temple pad off while unlocking, broken flash |
+| `review4.py` | Compares two builds when the signal is cut off during the clench calibration |
 | `fuzz.py` | Random chaos with memory checks (build line inside the file) |
 | `chain.py` | Face → sender → lossy radio → car receiver → wheels. |
 
