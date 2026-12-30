@@ -8,12 +8,13 @@ part "White letters" {
   use base = part("base.part")
   use lid = part("lid.part")
   let top = base.rim + lid.lid_t
-  // NEUROX, whose O is the light, then STOP, then 1 and 2 for the two pills
+  // NEUROX, whose O is the light, then STOP, 1 and 2 for the two pills, and the warning
   sketch name_plan on xy(top - lid.ink) {
     name = move(import("neurox.svg"), by: [-55 mm, -17 mm])
     word = move(import("stop.svg"), by: [-55 mm, -17 mm])
     marks = move(import("marks.svg"), by: [-55 mm, -17 mm])
-    outline = name + word + marks
+    warn = move(import("warn.svg"), by: [-55 mm, -17 mm])
+    outline = name + word + marks + warn
   }
   letters = extrude(name_plan, lid.ink)
   frame o = place(origin: [0, 0, 0], z: [0, 0, 1])

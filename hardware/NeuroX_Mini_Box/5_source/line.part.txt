@@ -11,10 +11,12 @@ part "Blue line" {
 
   // The top rim of the walls, all in blue
   sketch rim_plan on xy(base.rim - base.line_h) {
-    outer = rect(base.length, base.width, corner: base.corner)
+    outer = rect(base.length, base.back_y + base.hy, center: [0, base.depth_mid], corner: base.corner)
     room = rect(base.length - 2 * base.wall, base.width - 2 * base.wall, corner: base.corner - base.wall)
+    battery_room = rect(base.bay_l, base.back_in - base.row_y, center: [base.bay_x + base.bay_l / 2, base.row_mid], corner: base.corner - base.wall)
+    charger_room = rect(base.bay_x - base.divider + hx - base.wall, base.back_in - base.row_y, center: [(base.bay_x - base.divider - hx + base.wall) / 2, base.row_mid], corner: base.corner - base.wall)
     usb_wall = rect(3 mm, base.board_w + 0.56 mm, center: [hx - 2.65 mm, 0], corner: 0.4 mm)
-    outline = outer - room - usb_wall
+    outline = outer - room - battery_room - charger_room - usb_wall
   }
   rim = extrude(rim_plan, base.line_h)
 
@@ -25,6 +27,14 @@ part "Blue line" {
   // Room for the lid's cable panel
   sketch gate_plan on yz(-hx + base.wall + 0.05 mm) { outline = rect(20.2 mm, base.rim, center: [0, 6.5 mm + base.rim / 2]) }
   cable_gate = cut(gate_plan, depth: 3 mm)
+
+  // The two wire gates run on up here
+  sketch wire_gate_plan on xy(base.rim) {
+    leads = rect(base.divider + 1 mm, 8 mm, center: [base.bay_x - base.divider / 2, base.charger_y + 2 mm])
+    power = rect(4.6 mm, base.divider + 0.6 mm, center: [-10.8 mm, base.iy + base.divider / 2])
+    outline = leads + power
+  }
+  wire_gates = cut(wire_gate_plan, depth: base.line_h)
 
   // Room for the frame round the OLED
   sketch oled_plan on xy(base.rim) { outline = rect(31.8 mm, 2 * iy + 1 mm, center: [-31.8 mm, 0]) }

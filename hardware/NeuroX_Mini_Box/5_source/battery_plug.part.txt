@@ -1,0 +1,15 @@
+partdown 3
+part "Battery plug" {
+  // why: with a plug, nobody has to solder on a live battery, and it can be unplugged before any repair
+  // rough: a JST PH pair on wires, plugged together, about 16 mm long
+  material "Nylon PA66"
+  color "#ececec"
+  mass 1 g
+  bought
+  designation "JST PH 2.0 connector pair, 2 pins, on wires"
+  sketch socket_plan on xy { outline = rect(8.4 mm, 7.6 mm, center: [4.2 mm, 0], corner: 0.4 mm) }
+  socket = extrude(socket_plan, 5.4 mm)
+  sketch plug_plan on xy(0.5 mm) { outline = rect(8.4 mm, 5.9 mm, center: [12 mm, 0], corner: 0.3 mm) }
+  plug = extrude(plug_plan, 4.5 mm)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

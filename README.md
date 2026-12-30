@@ -495,7 +495,7 @@ NeuroX/
 │   │   └── extras/display_fitcheck/  screen-only fit check
 │   ├── NeuroX_Box_PCB/               box main board: KiCad schematic + PCB · gerbers · renders
 │   ├── NeuroX_Chair/                 wheelchair friction drive: 3MF · STL · renders · CadQuery source
-│   ├── NeuroX_Mini_Box/              slim box for the car sender (S3, pills, OLED, buzzer): 3MF · STEP · STL · source
+│   ├── NeuroX_Mini_Box/              flat box for the car sender (S3, pills, OLED, buzzer, LiPo, TP4056): 3MF · STEP · STL · source
 │   └── NeuroX_HALO_v3/               headset: 3MF · STEP · STL · renders · source
 ├── logo/                             svg · png · screen (boot image + neurox_boot.h)
 ├── docs/

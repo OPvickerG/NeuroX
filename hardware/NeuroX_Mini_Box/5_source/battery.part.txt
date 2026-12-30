@@ -1,0 +1,18 @@
+partdown 3
+part "LiPo battery" {
+  // why: his own cell is a 503035P pouch, silver with a yellow head. Makers give 5.3 x 30.5 x 37 mm with the protection board
+  // rough: sizes vary a little from lot to lot, and the leads and their plug are left out
+  material "Lithium polymer cell" (density: 1900 kg/m3)
+  color "#c3c7cd"
+  bought
+  param thick = 5.3 mm in 4..11 mm "Battery thickness"
+  param wide = 30.5 mm in 20..34.5 mm "Battery width"
+  param long = 37 mm in 30..53 mm "Battery length"
+  designation "LiPo 3.7 V, 1000 mAh, 503035P"
+  // The silver pouch
+  sketch cell_plan on xy { outline = rect(long, wide, corner: 1.2 mm) }
+  cell = extrude(cell_plan, thick)
+  soft = fillet(edges(cell.top + cell.bottom, cell.sides), 1.2 mm)
+  color cell.left "#e0b020"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

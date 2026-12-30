@@ -18,6 +18,10 @@ part "Fit card" {
   sketch card_plan on xy { outline = rect(base.length, base.width, corner: base.corner) }
   card = extrude(card_plan, card_t)
 
+  // A tab as thick as the switch panel in the base, with the same hole, so the rocker can be tried in it
+  sketch tab_plan on xy { outline = rect(26 mm, 24 mm, center: [0, -24.5 mm], corner: 2 mm) - rect(base.rocker_l, base.rocker_h, center: [0, -24.8 mm]) }
+  switch_tab = extrude(tab_plan, 1.5 mm)
+
   // The end wall with the same two gaps for the USB-C ports
   sketch end_plan on xy(card_t - 0.4 mm) {
     wall = rect(2 mm, 32 mm, center: [hx - 0.15 mm, 0]) & rect(base.length, base.width, corner: base.corner)
@@ -56,7 +60,8 @@ part "Fit card" {
     rst_name = text("RST", height: 3.4 mm, font: bold, at: [boot_x - 3.9 mm, base.boot_side + 3.4 mm], align: right)
     light_name = text("LIGHT", height: 3.4 mm, font: bold, at: [board_x - 23.6 mm, -6.9 mm], align: right)
     oled_name = text("OLED", height: 3.4 mm, font: bold, at: [lid.oled_x, -10.6 mm], align: center)
-    outline = boot_name + rst_name + light_name + oled_name
+    switch_name = text("SWITCH", height: 3.4 mm, font: bold, at: [0, 31 mm], align: center)
+    outline = boot_name + rst_name + light_name + oled_name + switch_name
   }
   names = cut(name_plan, depth: 0.4 mm)
 

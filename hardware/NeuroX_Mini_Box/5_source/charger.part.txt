@@ -1,0 +1,36 @@
+partdown 3
+part "TP4056 charger" {
+  // rough: the usual module with a USB-C port, 28 x 17.3 mm, 29 mm with the port. Its small parts are only placed roughly
+  material "FR-4" (density: 1850 kg/m3)
+  color "#1d4f9e"
+  mass 2 g
+  bought
+  designation "TP4056 charger with USB-C and protection, 6 pads, 28 x 17 mm"
+  sketch board_plan on xy {
+    board = rect(28 mm, 17.3 mm, center: [14 mm, 0])
+    pads = repeat(circle(d: 1.2 mm), at: [[26.3 mm, 7 mm], [26.3 mm, 3.4 mm], [26.3 mm, -3.4 mm], [26.3 mm, -7 mm], [1.6 mm, 7 mm], [1.6 mm, -7 mm]])
+    outline = board - pads
+  }
+  board = extrude(board_plan, 1.1 mm)
+  sketch port_plan on yz(-1 mm) { outline = slot(from: [-2.84 mm, 2.7 mm], to: [2.84 mm, 2.7 mm], width: 3.2 mm) }
+  port = extrude(port_plan, 7.3 mm)
+  color port.sides "#c3c6cb"
+  color port.start "#c3c6cb"
+  sketch mouth_plan on yz(4.6 mm) { outline = slot(from: [-2.84 mm, 2.7 mm], to: [2.84 mm, 2.7 mm], width: 2.5 mm) - rect(6.7 mm, 0.7 mm, center: [0, 2.7 mm]) }
+  mouth = cut(mouth_plan, depth: 6 mm)
+  // The charging chip and the two protection chips
+  sketch chip_plan on xy(1.09 mm) {
+    charge_chip = rect(4.9 mm, 3.9 mm, center: [13.4 mm, 0])
+    guard_chip = rect(3 mm, 4.4 mm, center: [20.6 mm, 3.2 mm])
+    guard_sense = rect(2.9 mm, 1.6 mm, center: [20.6 mm, -3.4 mm])
+    outline = charge_chip + guard_chip + guard_sense
+  }
+  chips = extrude(chip_plan, 1.5 mm)
+  color chips.end "#22252a"
+  color chips.sides "#22252a"
+  // The resistor that sets the charge current
+  sketch prog_plan on xy(1.09 mm) { outline = rect(1.6 mm, 0.9 mm, center: [13.4 mm, -4.6 mm]) }
+  prog = extrude(prog_plan, 0.6 mm)
+  color prog.end "#e8e8e8"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -16,9 +16,17 @@ part "Base" {
   param boot_from_usb = 28.25 mm in 26.5..30 mm "BOOT, from the USB end"
   param boot_side = 5.1 mm in 3.2..7 mm "BOOT, from the middle"
   param wire_d = 2 mm in 1.6..2.4 mm "Hole for each electrode wire"
+  // why: his own pouch is a 503035P, about 5.3 x 30.5 x 37 mm. The room round it is for the leads, for swelling, and to keep it far from the screw
+  param bay_l = 56.4 mm in 40..56.4 mm "Battery bay length"
+  // rough: the usual TP4056 module with a USB-C port and protection, 28 x 17.3 mm without the port
+  param charger_w = 17.3 mm in 16.8..18 mm "Charger board width"
+  // rough: the usual mini rocker KCD11 with a 15 x 10.5 mm rim
+  param rocker_l = 13.5 mm in 13..14 mm "Rocker switch hole length"
+  param rocker_h = 8.7 mm in 8.4..9.2 mm "Rocker switch hole height"
 
   // why: the lettering and the seats for the boards are drawn for this length and width, so they are fixed
   let length = 110 mm
+  // The front row, with the S3, the pills and the OLED
   let width = 34 mm
   let corner = 4.5 mm
   let wall = 2 mm
@@ -36,15 +44,33 @@ part "Base" {
   let boot_x = board_x - boot_from_usb
   let usb_bay = 25 mm
 
+  // The back row, with the battery and the charger. A solid wall divides it from the front row
+  let divider = 1.6 mm
+  let row_y = iy + divider
+  let back_in = 53 mm
+  let back_y = back_in + wall
+  let depth_mid = (back_y - hy) / 2
+  let bay_x = hx - wall - bay_l
+  let charger_y = 28 mm
+  let charger_z = 8.5 mm
+  let rocker_x = -16 mm
+  let rocker_z = 9.9 mm
+  let row_mid = (row_y + back_in) / 2
+
   // The outside, a slim bar with soft corners
-  sketch outer_plan on xy(-0.828 mm) { outline = rect(length, width, corner: corner) }
+  sketch outer_plan on xy(-0.828 mm) { outline = rect(length, back_y + hy, center: [0, depth_mid], corner: corner) }
   tub = extrude(outer_plan, split_z + 0.828 mm)
   // The bottom edge starts at 45 degrees and rounds up, so it prints without support
   bottom_edge = fillet(edges(tub.bottom, tub.sides), 2.828 mm)
   flat_bottom = cut(below: xy)
 
-  // The room inside
-  sketch room_plan on xy(split_z) { outline = rect(length - 2 * wall, width - 2 * wall, corner: corner - wall) }
+  // Three rooms: the boards in front, the battery and the charger behind. Full walls stand between them
+  sketch room_plan on xy(split_z) {
+    front = rect(length - 2 * wall, width - 2 * wall, corner: corner - wall)
+    battery_room = rect(bay_l, back_in - row_y, center: [bay_x + bay_l / 2, row_mid], corner: corner - wall)
+    charger_room = rect(bay_x - divider + hx - wall, back_in - row_y, center: [(bay_x - divider - hx + wall) / 2, row_mid], corner: corner - wall)
+    outline = front + battery_room + charger_room
+  }
   room = cut(room_plan, depth: split_z - floor_t)
 
   // The right wall is thinner beside the S3, so its USB ports reach the outside
@@ -72,9 +98,13 @@ part "Base" {
   sketch bend_plan on xy(floor_t - sink) { outline = rect(1.2 mm, 17.8 mm, center: [-hx + 6.4 mm, 0]) }
   bend_wall = extrude(bend_plan, 4 mm)
 
-  // Pads for the two screws that come up from below
-  sketch pad_plan on xy(floor_t - sink) { outline = repeat(circle(d: 9 mm), at: [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm]]) }
+  // Pads for the four screws that come up from below
+  let screw_at = [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm], [-hx + 5.2 mm, back_y - 5 mm], [hx - 5.2 mm, back_y - 5 mm]]
+  sketch pad_plan on xy(floor_t - sink) { outline = repeat(circle(d: 9 mm), at: screw_at) }
   screw_pads = extrude(pad_plan, 2.4 mm)
+  // why: a round sleeve closes in the screw at the battery's end, so no thread or edge ever faces the soft pouch
+  sketch sleeve_plan on xy(3.4 mm) { outline = circle(d: 8.6 mm, center: [hx - 5.2 mm, back_y - 5 mm]) - circle(d: 6.2 mm, center: [hx - 5.2 mm, back_y - 5 mm]) }
+  screw_sleeve = extrude(sleeve_plan, 10 mm)
 
   // Card slots for the two pills: outer side
   sketch stop_plan on xy(floor_t - sink) {
@@ -154,7 +184,6 @@ part "Base" {
   sound_grooves = cut(sound_plan, depth: 2 mm)
 
   // Screw holes: a seat for the button head, two bridging steps, then the hole
-  let screw_at = [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm]]
   sketch head_plan on xy(1.9 mm) { outline = repeat(circle(d: 6.4 mm), at: screw_at) }
   head_seats = cut(head_plan, depth: 3 mm)
   sketch step_plan on xy(2.1 mm) { outline = repeat(rect(3.4 mm, 5.4 mm), at: screw_at) }
@@ -166,14 +195,59 @@ part "Base" {
 
   // Grooves that the lid clicks into
   let groove = formula(is: polygon([[iy - 0.1 mm, rim - 3.6 mm], [iy + 0.55 mm, rim - 2.75 mm], [iy + 0.55 mm, rim - 2.38 mm], [iy - 0.1 mm, rim - 1.73 mm]]))
-  sketch click_plan on yz(-6.5 mm) { outline = groove() + mirror(groove(), across: y) }
+  sketch click_plan on yz(-6.5 mm) { outline = mirror(groove(), across: y) }
   click_left = cut(click_plan, depth: 8 mm)
   sketch click_right_plan on yz(44.5 mm) { outline = groove() + mirror(groove(), across: y) }
   click_right = cut(click_right_plan, depth: 9 mm)
 
-  // A reminder where the cable goes in, because the electrodes sit on skin
-  sketch power_plan on yz(hx + 1 mm) { outline = move(import("power.svg"), by: [-55 mm, -17 mm]) }
-  power_mark = cut(power_plan, depth: 1.5 mm)
+  // The same grooves in the back wall
+  let back_groove = formula(is: polygon([[back_in - 0.1 mm, rim - 3.6 mm], [back_in + 0.55 mm, rim - 2.75 mm], [back_in + 0.55 mm, rim - 2.38 mm], [back_in - 0.1 mm, rim - 1.73 mm]]))
+  sketch click_back_plan on yz(10.5 mm) { outline = back_groove() }
+  click_back = cut(click_back_plan, depth: 9 mm)
+  sketch click_corner_plan on yz(44.5 mm) { outline = back_groove() }
+  click_corner = cut(click_corner_plan, depth: 9 mm)
+
+  // The charger board lies on four small ledges near its cool ends, with air under it
+  sketch ledge_plan on yz(-hx + wall - 0.5 mm) {
+    ledge = polygon([[charger_y + charger_w / 2 - 1.6 mm, 1.5 mm], [charger_y + charger_w / 2 + 1.6 mm, 1.5 mm], [charger_y + charger_w / 2 + 1.6 mm, charger_z + 2 mm], [charger_y + charger_w / 2 + 0.9 mm, charger_z + 2 mm], [charger_y + charger_w / 2 + 0.3 mm, charger_z + 1 mm], [charger_y + charger_w / 2 + 0.3 mm, charger_z], [charger_y + charger_w / 2 - 1.6 mm, charger_z]])
+    outline = ledge + mirror(ledge, across: y, at: charger_y)
+  }
+  charger_ledges = extrude(ledge_plan, 4 mm)
+  more_ledges = repeat(charger_ledges, count: 2, by: [17 mm, 0, 0])
+  // A stop behind the charger takes the push of the USB plug
+  sketch charger_stop_plan on xy(floor_t - sink) { outline = rect(4 mm, 4 mm, center: [-hx + wall + 30.7 mm, charger_y], corner: 0.8 mm) }
+  charger_stop = extrude(charger_stop_plan, charger_z + 3 mm - 1.5 mm)
+
+  // The opening for the charger's USB-C port. A plug's grip is up to 12.4 x 6.5 mm and goes right in
+  sketch charge_port_plan on yz(-hx + wall + 0.5 mm) { outline = rect(13 mm, 7.2 mm, center: [charger_y, charger_z + 2.8 mm], corner: 1.6 mm) }
+  charge_port = cut(charge_port_plan, depth: 4 mm)
+
+  // The rocker switch sits in a sunk niche, so nothing can knock it by accident
+  sketch niche_block_plan on xy(floor_t - sink) { outline = rect(21 mm, 4 mm, center: [rocker_x, back_in - 1.5 mm]) }
+  niche_block = extrude(niche_block_plan, split_z - floor_t + sink)
+  sketch niche_plan on xz(-back_y + 4 mm) { outline = rect(17.4 mm, 12.4 mm, center: [rocker_x, rocker_z], corner: 1.2 mm) }
+  niche = cut(niche_plan, depth: 5 mm)
+  sketch rocker_plan on xz(-back_y + 7 mm) { outline = rect(rocker_l, rocker_h, center: [rocker_x, rocker_z]) }
+  rocker_hole = cut(rocker_plan, depth: 8 mm)
+
+  // why: 1 mm is too narrow for a staple or a wire end, but lets some warm air and the charge light out
+  sketch end_vent_plan on yz(-hx + wall + 0.5 mm) { outline = repeat(slot(from: [0, 4.9 mm], to: [0, 14.3 mm], width: 1 mm), at: row(from: [37.6 mm, 0], to: [46 mm, 0], count: 5)) }
+  end_vents = cut(end_vent_plan, depth: 3.5 mm)
+  sketch back_vent_plan on xz(-back_in + 0.5 mm) { outline = repeat(slot(from: [0, 4.9 mm], to: [0, 14.3 mm], width: 1 mm), at: row(from: [-43.7 mm, 0], to: [-29 mm, 0], count: 8)) }
+  back_vents = cut(back_vent_plan, depth: 3.5 mm)
+
+  // Two wire gates, open at the top: the battery's two leads, high above the pouch, and the power wires to the S3
+  sketch lead_gate_plan on yz(bay_x + 0.5 mm) { outline = rect(8 mm, 10 mm, center: [charger_y + 2 mm, 17.5 mm], corner: 1 mm) }
+  lead_gate = cut(lead_gate_plan, depth: divider + 1 mm)
+  sketch power_gate_plan on xz(-iy + 0.3 mm) { outline = rect(4.6 mm, 12 mm, center: [-10.8 mm, 16 mm], corner: 1 mm) }
+  power_gate = cut(power_gate_plan, depth: divider + 0.6 mm)
+
+  // What each port is for
+  sketch upload_plan on yz(hx + 1 mm) { outline = move(import("upload.svg"), by: [-17 mm, 0]) }
+  upload_mark = cut(upload_plan, depth: 1.5 mm)
+  frame left_end = place(origin: [-hx, charger_y, 0], z: [-1, 0, 0], x: [0, -1, 0])
+  sketch charge_plan on left_end { outline = move(import("charge.svg"), by: [-17 mm, 0]) }
+  charge_mark = cut(charge_plan, depth: 0.5 mm)
 
   // Room for the frame round the OLED
   sketch oled_plan on xy(split_z) { outline = rect(31.8 mm, 2 * iy + 1 mm, center: [-31.8 mm, 0]) }

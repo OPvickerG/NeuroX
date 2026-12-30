@@ -1,0 +1,22 @@
+partdown 3
+part "Rocker switch" {
+  // rough: a KCD11 mini rocker. Its rim is 15 x 10.5 mm, its hole 13.5 x 8.5 mm, and it is about 18 mm deep in all
+  material "ABS"
+  color "#1b1c1f"
+  mass 2 g
+  bought
+  designation "Mini rocker switch KCD11, 2 pins, on/off, 15 x 10.5 mm"
+  sketch rim_plan on xy { outline = rect(15 mm, 10.5 mm, corner: 0.8 mm) }
+  rim = extrude(rim_plan, 1.8 mm)
+  sketch body_plan on xy(0.01 mm) { outline = rect(13 mm, 8.4 mm) }
+  body = extrude(body_plan, 9.5 mm, down: true)
+  // The key, pressed in on the right
+  sketch key_plan on xz { outline = polygon([[-5.4 mm, 0.5 mm], [5.4 mm, 0.5 mm], [5.4 mm, 2.1 mm], [0, 2.4 mm], [-5.4 mm, 3.8 mm]]) }
+  key = extrude(key_plan, 7 mm, both: true)
+  color key.sides "#2a2c31"
+  sketch tab_plan on xy(-9.4 mm) { outline = repeat(rect(0.8 mm, 4.6 mm), at: [[-3.6 mm, 0], [3.6 mm, 0]]) }
+  tabs = extrude(tab_plan, 5.5 mm, down: true)
+  color tabs.sides "#c9ccd1"
+  color tabs.end "#c9ccd1"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

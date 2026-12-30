@@ -1,6 +1,6 @@
 {
  "title": "Build it",
- "about": "Print it, wire it and close it",
+ "about": "Print it, wire it, close it and charge it",
  "show": "build",
  "format": "4.163",
  "inputs": [
@@ -18,12 +18,17 @@
   "26.4 mm <= lid.oled_size <= 28.4 mm",
   "22 mm <= lid.window_w <= 25 mm",
   "11.5 mm <= lid.window_h <= 15 mm",
-  "screws.long = 8 mm"
+  "screws.long = 8 mm",
+  "battery.thick <= 10 mm",
+  "16.8 mm <= base.charger_w <= 18 mm",
+  "base.bay_l >= battery.long + 2 mm",
+  "battery.wide <= 34 mm",
+  "battery.long <= 46 mm"
  ],
  "before": [
   {
-   "title": "Measure the boards and the buzzer",
-   "note": "ESP32-S3 board: {base.board_w as length:1} wide, {base.board_l as length:1} long without the metal radio module.\nOLED: up to {lid.oled_size - 0.4 mm as length:1} on each side.\nBuzzer: 12 mm round, at most 9.5 mm high.\nA ruler is fine. If yours differ, change those sizes before you print.\nSurer: if you have the file of the small fit card, print it first and lay both boards on it."
+   "title": "Measure the boards, battery and buzzer",
+   "note": "ESP32-S3 board: {base.board_w as length:1} wide, {base.board_l as length:1} long without the metal radio module.\nOLED: up to {lid.oled_size - 0.4 mm as length:1} on each side.\nBattery: up to 34 x 46 x 10 mm, so your 503035P has room.\nTP4056: 28 x 17 mm, six pads with OUT+ and OUT-.\nBuzzer: 12 mm round, at most 9.5 mm high.\nSurer: if you have the file of the small fit card, print it first and try both boards and the switch in it."
   }
  ],
  "buy": [
@@ -71,7 +76,7 @@
   },
   {
    "name": "Thin wire, 26 to 30 AWG, 2 m",
-   "note": "You need about 1 m. Several colors help. Jumper wires with the ends cut off work too.",
+   "note": "You need about 2 m. Several colors help. Use the thicker 26 AWG for the battery and the charger.",
    "count": 1
   },
   {
@@ -85,12 +90,25 @@
    "count": 6
   },
   {
-   "name": "USB-C cable and a power bank",
-   "note": "The only supply while pads are on skin. It must not be charging then.",
+   "name": "USB-C cable and a normal 5 V phone charger",
+   "note": "For charging and uploading only, with the pads off and the box switched off.",
    "count": 1
   },
   {
    "name": "Solder and electrical tape"
+  },
+  {
+   "name": "Resistor 10 kΩ, 1/4 W",
+   "note": "One goes on the TP4056 and sets the slow charge. The other is for a test.",
+   "count": 2
+  },
+  {
+   "name": "Double-sided foam tape, 1 mm",
+   "note": "Holds the battery."
+  },
+  {
+   "name": "Heat-shrink tube, 3 mm",
+   "note": "For the diode and both legs of the switch. Tape works too."
   }
  ],
  "tools": [
@@ -162,15 +180,16 @@
    ]
   },
   {
-   "title": "Try every board in the base",
-   "note": "Solder nothing yet.\nBuzzer: into the round nest.\nPills: chips down, white sockets toward the six wire holes.\nESP32-S3 board: pins down, USB ports toward the open end.\nToo tight or loose? Change that size and print again now.\nThen take them all out.",
+   "title": "Try every part in the base",
+   "note": "Solder nothing yet, and leave the battery out.\nBuzzer: into the round nest.\nPills: chips down, white sockets toward the six wire holes.\nESP32-S3 board: pins down, USB ports toward the open end.\nTP4056: chips up, USB port into its opening first, then lower the other end in front of the stop.\nToo tight or loose? Change that size and print again now.\nThen take them all out.",
    "do": {
     "tool": "dry_fit",
     "on": [
      "base",
      "buzzer",
      "pills",
-     "s3"
+     "s3",
+     "charger"
     ]
    }
   },
@@ -467,8 +486,172 @@
    ]
   },
   {
-   "title": "Test it before you close it",
-   "note": "No pads on skin for this.\nSet the multimeter to beep and touch 3V3 and GND, then 5V and GND. It must stay silent both times.\nPlug USB into a computer and load your sender sketch. The light on the board must glow.\nThe OLED stays dark until your sketch has code for it.",
+   "title": "Slow the charger down first",
+   "note": "Do this before a battery ever touches the TP4056. As sold it charges at 1 A. That's too much for a small battery, and hot enough to soften this box.\nFind the tiny resistor marked 122 next to the big chip, often called R3. Heat both its ends and push it off.\nSolder a 10 kΩ resistor in its place, legs short and not touching anything else.\nMeasure across it: about 10 kΩ. It then charges at about 0.12 A.",
+   "show": [
+    "charger"
+   ],
+   "do": {
+    "tool": "soldering_iron",
+    "on": "charger.prog.end"
+   }
+  },
+  {
+   "title": "Wire the switch, diode and charger",
+   "note": "Solder a 10 cm red wire to each leg of the switch, and shrink a tube over both legs. Feed the wires through the hole from outside, and press the switch in until it clicks.\nFirst red wire: to OUT+ on the TP4056.\nSecond red wire: to the diode's end without the band.\nThe end with the band: 14 cm of red wire to 5V on the ESP32-S3, the 2nd pin from the USB end on the 3V3 side.\nBlack, 14 cm: OUT- to the GND pin right beside it.\nHeat-shrink over the diode. Never leave it out: it keeps USB power out of the battery.",
+   "show": [
+    "charger",
+    "diode",
+    "s3"
+   ],
+   "moves": [
+    {
+     "on": "base",
+     "up": "+z"
+    },
+    {
+     "add": "rocker",
+     "on": "base",
+     "from": "+y",
+     "by": "snap"
+    }
+   ],
+   "wires": [
+    {
+     "color": "#d21f26",
+     "d": "1.3 mm",
+     "from": [
+      "charger",
+      "26.3 mm",
+      "7 mm",
+      "1.4 mm"
+     ],
+     "to": [
+      "rocker",
+      "-3.6 mm",
+      0,
+      "-14.8 mm"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#d21f26",
+     "d": "1.3 mm",
+     "from": [
+      "rocker",
+      "3.6 mm",
+      0,
+      "-14.8 mm"
+     ],
+     "to": [
+      "diode",
+      "6 mm",
+      0,
+      0
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#d21f26",
+     "d": "1.3 mm",
+     "from": [
+      "diode",
+      "-6 mm",
+      0,
+      0
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 5.84 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1.3 mm",
+     "from": [
+      "charger",
+      "26.3 mm",
+      "-7 mm",
+      "1.4 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 3.30 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Give the charger a battery socket",
+   "note": "Keep the battery far away for this. It gets plugged in at the very end, so nobody solders on a live battery.\nTake one half of the JST pair, on 8 cm of wire. If your battery already has a plug, take the half that fits it.\nRed to B+, black to B- on the TP4056.",
+   "show": [
+    "charger",
+    "battery_plug"
+   ],
+   "wires": [
+    {
+     "color": "#d21f26",
+     "d": "1.3 mm",
+     "from": [
+      "charger",
+      "26.3 mm",
+      "3.4 mm",
+      "1.4 mm"
+     ],
+     "to": [
+      "battery_plug",
+      0,
+      "1 mm",
+      "2.7 mm"
+     ],
+     "ends": [
+      "solder",
+      "attached"
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1.3 mm",
+     "from": [
+      "charger",
+      "26.3 mm",
+      "-3.4 mm",
+      "1.4 mm"
+     ],
+     "to": [
+      "battery_plug",
+      0,
+      "-1 mm",
+      "2.7 mm"
+     ],
+     "ends": [
+      "solder",
+      "attached"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Test it without the battery",
+   "note": "No pads on skin for this. The battery isn't connected yet.\nMultimeter on beep: 3V3 to GND, 5V to GND, OUT+ to OUT-, and B+ to B-. None may beep.\nPlug the ESP32-S3 into a computer and load your sender sketch. Its light must glow. The OLED stays dark until your sketch has code for it.\nNow the diode: switch on, hold the spare 10 kΩ resistor across OUT+ and OUT-, and measure there. Well under 0.5 V is right. About 4.5 V means that the diode is the wrong way round.\nUnplug the computer, switch off, and plug a 5 V charger into CHARGE. B+ to B- must read about 4.2 V. Then unplug it.",
    "do": "laptop"
   },
   {
@@ -736,12 +919,98 @@
   },
   {
    "title": "Lower the ESP32-S3 board in",
-   "note": "Pins down, USB ports toward the open end. Press until it sits on the ribs.\nFold the spare wire into the gaps beside the ribs, never on top of one.",
+   "note": "Pins down, USB ports toward the open end. Press until it sits on the ribs.\nFold the spare wire into the gaps beside the ribs, never on top of one.\nThe red and black power wires go through the gap in the dividing wall, behind the radio module.",
    "moves": [
     {
      "add": "s3",
      "on": "base",
      "from": "+z"
+    }
+   ]
+  },
+  {
+   "title": "Lay the charger in",
+   "note": "Chips up. Put its USB port into the opening first, then lower the other end in front of the stop.\nTuck the diode beside it, on the floor. Lay the battery socket behind it, along the back wall.\nNo wire may lie on the TP4056's chip, which gets warm.",
+   "moves": [
+    {
+     "add": "charger",
+     "on": "base",
+     "from": "+z",
+     "slide": [
+      "1.3 mm",
+      0,
+      "3.2 mm"
+     ],
+     "past": [
+      "base"
+     ]
+    },
+    {
+     "add": "diode",
+     "on": "base",
+     "from": "+z"
+    },
+    {
+     "add": "battery_plug",
+     "on": "base",
+     "from": "+z"
+    }
+   ]
+  },
+  {
+   "title": "Plug the battery in, last of all",
+   "note": "Switch off. Check the battery: 3 to 4.2 V, flat, no dents, no bulge. If it's puffy, don't use it.\nNo plug on it? Put the other half of the JST pair on, outside the box: one lead at a time, the other one taped, so they never touch.\nBefore you plug it in, measure which side is +. It must meet the wire from B+. Don't trust the colors, sold plugs are often the other way round.\nStick it down flat on two strips of foam tape, yellow end toward the gap in the wall. Nothing goes on top of it: it needs room to swell. No wire end or tool may touch the pouch.\nNow plug it in. Whenever you open the box again, unplug it first.",
+   "moves": [
+    {
+     "tool": "tape",
+     "on": "battery.cell.bottom"
+    },
+    {
+     "add": "battery",
+     "on": "base",
+     "from": "+z"
+    }
+   ],
+   "wires": [
+    {
+     "color": "#d21f26",
+     "d": "1.3 mm",
+     "from": [
+      "battery",
+      "-18.6 mm",
+      "5 mm",
+      "3 mm"
+     ],
+     "to": [
+      "battery_plug",
+      "16.2 mm",
+      "1 mm",
+      "2.7 mm"
+     ],
+     "ends": [
+      "attached",
+      "plug"
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1.3 mm",
+     "from": [
+      "battery",
+      "-18.6 mm",
+      "-5 mm",
+      "3 mm"
+     ],
+     "to": [
+      "battery_plug",
+      "16.2 mm",
+      "-1 mm",
+      "2.7 mm"
+     ],
+     "ends": [
+      "attached",
+      "plug"
+     ]
     }
    ]
   },
@@ -794,7 +1063,7 @@
   },
   {
    "title": "Click the lid on",
-   "note": "Turn the lid over onto the base. The OLED wires go over the pills.\nCheck that each electrode wire lies in its groove.\nPress along both long sides until all four clips click.",
+   "note": "Turn the lid over onto the base. The OLED wires go over the pills.\nCheck that each electrode wire lies in its groove, and that no wire lies on a wall or over the battery.\nPress along the front, the back and the middle until all the clips click.",
    "moves": [
     {
      "on": "base",
@@ -812,8 +1081,8 @@
    ]
   },
   {
-   "title": "Screw the wire end shut",
-   "note": "Two M3 screws from below, with the 2 mm hex key.\nStop as soon as the heads touch. Threads in plastic strip easily.\nTo open it later: screws out first, then lift the lid at the wire end.",
+   "title": "Put in the four screws",
+   "note": "Four M3 screws from below, with the 2 mm hex key.\nStop as soon as the heads touch. Threads in plastic strip easily.\nNever put a longer screw in, and none anywhere else.\nTo open it later: cables out, switch off, screws out, then lift the lid at the wire end and unplug the battery first.",
    "moves": [
     {
      "add": "screws",
@@ -825,8 +1094,12 @@
    ]
   },
   {
+   "title": "Charge it for the first time",
+   "note": "Pads off, box switched off, on a hard surface that can't burn, and stay near it. Plug a normal 5 V charger into CHARGE.\nLeave the box off while it charges, or it may never finish.\nA red light glows behind the thin slots beside CHARGE, and blue or green when it's full.\nIt takes about 4 hours, or up to about 9 if the battery really holds 1000 mAh.\nAfter 10 minutes, feel the lid: slightly warm is fine. Hot, a smell or a bulge: unplug it, take it outside and don't use that battery again.\nNever charge it in a hot room or car (over 35 °C), under a pillow, in bed or while nobody's home."
+  },
+  {
    "title": "First run with the pads on",
-   "note": "Mains voltage could reach the pads through a faulty charger. So with pads on, use only a power bank that is not charging and not connected to anything else. Take the pads off before you plug in any other cable.\nCable 1: forehead pads. Cable 2: temple pads.\nWheels off the floor: unlock, press STOP, and the light must turn red. Then start a drive and pull the USB cable. The wheels must stop within a second. If not, don't drive.\nKeep the box out of a hot car. PLA goes soft near 55 °C."
+   "note": "No USB cable in any port while the pads are on, not even from a power bank. A faulty charger could put mains voltage on them. Switching the box off does not disconnect the pads from USB. Pads off first, then the cable.\nYou need no cable to tune it: it calibrates by itself for about 45 seconds at each start. Hold STOP for 1.5 seconds to do it again.\nCable 1: forehead pads. Cable 2: temple pads.\nWheels off the floor: switch on, unlock, press STOP, and the light must turn red. Then start a drive and switch the box off. The wheels must stop within a second. If not, don't drive.\nKeep the box out of a hot car: heat is bad for the battery, and PLA goes soft near 55 °C."
   }
  ]
 }

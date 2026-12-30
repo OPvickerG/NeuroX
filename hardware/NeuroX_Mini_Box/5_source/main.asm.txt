@@ -10,7 +10,12 @@ assembly "NeuroX mini box" {
   use pills = part("pill.part", copies: 2)
   use oled = part("oled.part")
   use buzzer = part("buzzer.part")
-  use screws = part("screw.part", copies: 2)
+  use battery = part("battery.part")
+  use charger = part("charger.part")
+  use rocker = part("rocker.part")
+  use diode = part("diode.part")
+  use battery_plug = part("battery_plug.part")
+  use screws = part("screw.part", copies: 4)
 
   // The base and its blue rim are one print
   joint line_on = fixed(base.o, line.o, same_way: true)
@@ -30,11 +35,28 @@ assembly "NeuroX mini box" {
   joint pill_2_in = fixed(pill_2, pills[1].seat, same_way: true)
   frame nest = place(origin: [35.1 mm, 0, 1 mm], z: [0, 0, 1], x: [0, 1, 0])
   joint buzzer_in = fixed(nest, buzzer.o, same_way: true)
+  // The pouch lies on foam tape, clear of every wall, edge and screw
+  frame bay = place(origin: [20.5 mm, 33 mm, 3 mm], z: [0, 0, 1], x: [1, 0, 0])
+  joint battery_in = fixed(bay, battery.o, same_way: true)
+  frame ledges = place(origin: [-52.8 mm, 28 mm, 8.5 mm], z: [0, 0, 1], x: [1, 0, 0])
+  joint charger_in = fixed(ledges, charger.o, same_way: true)
+  frame panel = place(origin: [-16 mm, 51 mm, 9.9 mm], z: [0, 1, 0], x: [1, 0, 0])
+  joint rocker_in = fixed(panel, rocker.o, same_way: true)
+  // The battery's plug lies beside the charger, so it can be unplugged whenever the box is open
+  frame pocket = place(origin: [-43.4 mm, 45 mm, 2.3 mm], z: [0, 0, 1], x: [1, 0, 0])
+  joint battery_plug_in = fixed(pocket, battery_plug.o, same_way: true)
+  // The diode hangs in the red wire between the switch and the S3
+  frame loose = place(origin: [-14 mm, 24 mm, 3.5 mm], z: [0, 0, 1], x: [0, 1, 0])
+  joint diode_in = fixed(loose, diode.o, same_way: true)
   // The screws come up from below
   frame screw_front = place(origin: [-49.8 mm, -12 mm, 1.9 mm], z: [0, 0, 1])
   frame screw_back = place(origin: [-49.8 mm, 12 mm, 1.9 mm], z: [0, 0, 1])
+  frame screw_corner = place(origin: [-49.8 mm, 50 mm, 1.9 mm], z: [0, 0, 1])
+  frame screw_far = place(origin: [49.8 mm, 50 mm, 1.9 mm], z: [0, 0, 1])
   joint screw_1 = fixed(screw_front, screws[0].seat, same_way: true)
   joint screw_2 = fixed(screw_back, screws[1].seat, same_way: true)
+  joint screw_3 = fixed(screw_corner, screws[2].seat, same_way: true)
+  joint screw_4 = fixed(screw_far, screws[3].seat, same_way: true)
   fit threads = threaded(screws, lid)
   check no_collisions(sweep: [])
 }

@@ -1,0 +1,18 @@
+partdown 3
+part "Diode 1N5819" {
+  // why: it lets current out of the battery to the S3, but never lets 5 V from the S3's USB port back into it
+  material "Epoxy" (density: 1800 kg/m3)
+  color "#1b1c1f"
+  bought
+  designation "Schottky diode 1N5819"
+  sketch body_plan on yz(-2.6 mm) { outline = circle(d: 2.7 mm) }
+  body = extrude(body_plan, 5.2 mm)
+  sketch lead_plan on yz(-6 mm) { outline = circle(d: 0.8 mm) }
+  leads = extrude(lead_plan, 12 mm)
+  color leads.sides "#c9ccd1"
+  // The band marks the end toward the S3
+  sketch band_plan on yz(-2 mm) { outline = circle(d: 2.74 mm) }
+  band = extrude(band_plan, 0.9 mm)
+  color band.sides "#d8dade"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
