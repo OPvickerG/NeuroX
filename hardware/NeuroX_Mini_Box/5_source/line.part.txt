@@ -1,0 +1,34 @@
+partdown 3
+part "Blue line" {
+  // why: blue is one of the filaments that he already has. The line is the last 1.2 mm of the base, so it needs only one color change
+  material "PLA"
+  color "#1257d1"
+  made by print(walls: 3, infill: 20, supports: false, multicolor: true, piece: "base")
+  or made by print(process: "SLS"), material "PA12"
+  use base = part("base.part")
+  let hx = base.length / 2
+  let iy = base.width / 2 - base.wall
+
+  // The top rim of the walls, all in blue
+  sketch rim_plan on xy(base.rim - base.line_h) {
+    outer = rect(base.length, base.width, corner: base.corner)
+    room = rect(base.length - 2 * base.wall, base.width - 2 * base.wall, corner: base.corner - base.wall)
+    usb_wall = rect(3 mm, base.board_w + 0.56 mm, center: [hx - 2.65 mm, 0], corner: 0.4 mm)
+    outline = outer - room - usb_wall
+  }
+  rim = extrude(rim_plan, base.line_h)
+
+  // The bay for the USB-C ports
+  sketch usb_plan on yz(hx + 1 mm) { outline = rect(base.usb_bay, 10 mm, center: [0, base.board_z + 4.6 mm], corner: 1.6 mm) }
+  usb_notches = cut(usb_plan, depth: 2.2 mm)
+
+  // Room for the lid's cable panel
+  sketch gate_plan on yz(-hx + base.wall + 0.05 mm) { outline = rect(20.2 mm, base.rim, center: [0, 6.5 mm + base.rim / 2]) }
+  cable_gate = cut(gate_plan, depth: 3 mm)
+
+  // Room for the frame round the OLED
+  sketch oled_plan on xy(base.rim) { outline = rect(31.8 mm, 2 * iy + 1 mm, center: [-31.8 mm, 0]) }
+  oled_room = cut(oled_plan, depth: base.line_h)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

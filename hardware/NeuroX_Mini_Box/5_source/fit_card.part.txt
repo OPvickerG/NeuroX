@@ -1,0 +1,64 @@
+partdown 3
+// why: a quick test print. It uses the box's own sizes, so if both boards fit here, they fit the box
+part "Fit card" {
+  material "PLA"
+  color "#2b303d"
+  made by print(walls: 2, infill: 15, supports: false)
+  or made by print(process: "SLS"), material "PA12"
+  use base = part("base.part")
+  use lid = part("lid.part")
+
+  param card_t = 1 mm in 0.8..2 mm "Card thickness"
+  let hx = base.length / 2
+  let board_x = hx - 1.4 mm
+  let shoulder = board_x - base.board_l
+  let wall_h = 5 mm
+
+  // The card is the lid seen from inside, so it lies on its outer face
+  sketch card_plan on xy { outline = rect(base.length, base.width, corner: base.corner) }
+  card = extrude(card_plan, card_t)
+
+  // The end wall with the same two gaps for the USB-C ports
+  sketch end_plan on xy(card_t - 0.4 mm) {
+    wall = rect(2 mm, 32 mm, center: [hx - 0.15 mm, 0]) & rect(base.length, base.width, corner: base.corner)
+    port = rect(4 mm, 9.7 mm, center: [hx, 5.96 mm])
+    outline = wall - port - mirror(port, across: x)
+  }
+  end_wall = extrude(end_plan, wall_h + 0.4 mm)
+
+  // The same guides and stops as in the base
+  sketch guide_plan on xy(card_t - 0.4 mm) {
+    side = repeat(rect(2.4 mm, 1.6 mm), at: [[7 mm, base.board_w / 2 + 1 mm], [31 mm, base.board_w / 2 + 1 mm], [48 mm, base.board_w / 2 + 1 mm]])
+    stop = rect(1.85 mm, 5 mm, center: [shoulder - 1.275 mm, 12.4 mm])
+    outline = side + stop + mirror(side + stop, across: x)
+  }
+  guides = extrude(guide_plan, wall_h + 0.4 mm)
+
+  // The same frame round the OLED
+  sketch frame_plan on xy(card_t - 0.4 mm) { outline = rect(lid.oled_size + 2.4 mm, lid.oled_size + 2.4 mm, center: [lid.oled_x, 0]) - rect(lid.oled_size, lid.oled_size, center: [lid.oled_x, 0]) }
+  frame_wall = extrude(frame_plan, 3 mm)
+
+  // The holes to look through: OLED window, BOOT, RST and the light. The slot is for the OLED's solder dots
+  let boot_x = board_x - base.boot_from_usb
+  sketch look_plan on xy {
+    window = rect(lid.window_w, lid.window_h, center: [lid.oled_x, -1.4 mm], corner: 1.6 mm)
+    dots = rect(13 mm, 3.4 mm, center: [lid.oled_x, -12.3 mm])
+    boot = circle(d: 4.2 mm, center: [boot_x, -base.boot_side])
+    rst = circle(d: 2.6 mm, center: [boot_x - 5.28 mm, -base.boot_side])
+    light = circle(d: 6.8 mm, center: [board_x - 18.4 mm, 5.18 mm])
+    outline = window + dots + boot + rst + light
+  }
+  look_holes = cut(look_plan)
+
+  // Names beside the holes, to read from the outside
+  sketch name_plan on card.bottom {
+    boot_name = text("BOOT", height: 3.4 mm, font: bold, at: [boot_x - 1.6 mm, base.boot_side + 3.4 mm], align: left)
+    rst_name = text("RST", height: 3.4 mm, font: bold, at: [boot_x - 3.9 mm, base.boot_side + 3.4 mm], align: right)
+    light_name = text("LIGHT", height: 3.4 mm, font: bold, at: [board_x - 23.6 mm, -6.9 mm], align: right)
+    oled_name = text("OLED", height: 3.4 mm, font: bold, at: [lid.oled_x, -10.6 mm], align: center)
+    outline = boot_name + rst_name + light_name + oled_name
+  }
+  names = cut(name_plan, depth: 0.4 mm)
+
+  frame print_bed = place(origin: [0, 0, 0], z: [0, 0, -1])
+}

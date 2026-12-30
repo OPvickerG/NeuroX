@@ -1,0 +1,19 @@
+partdown 3
+part "Buzzer" {
+  // rough: a bare 12 mm buzzer, 8.5 to 9.5 mm high. This is the tall one
+  material "ABS"
+  color "#1b1c1f"
+  mass 1.6 g
+  bought
+  designation "Active buzzer 12 x 9.5 mm, 3 to 5 V, at most 30 mA"
+  sketch can_plan on xy { outline = circle(d: 12 mm) }
+  can = extrude(can_plan, 9.5 mm)
+  rim = fillet(edges(can.bottom, can.sides), 0.6 mm)
+  sketch mouth_plan on can.bottom { outline = circle(d: 2.4 mm) }
+  mouth = cut(mouth_plan, depth: 2 mm)
+  // The two legs, cut short
+  sketch leg_plan on can.top { outline = repeat(circle(d: 0.6 mm), at: [[-3.8 mm, 0], [3.8 mm, 0]]) }
+  legs = extrude(leg_plan, 1.2 mm)
+  color legs.sides "#c9ccd1"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

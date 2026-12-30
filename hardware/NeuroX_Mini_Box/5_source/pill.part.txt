@@ -1,0 +1,47 @@
+partdown 3
+part "BioAmp EXG Pill" {
+  // why: drawn from the maker's own board file, with the cable socket and the angled pins that come with it
+  material "FR-4" (density: 1850 kg/m3)
+  color "#3b1f66"
+  mass 2 g
+  bought
+  designation "BioAmp EXG Pill v1.0 with JST PH socket"
+
+  sketch board_plan on xy { outline = rect(25.4 mm, 10 mm, corner: 1 mm) }
+  board = extrude(board_plan, 1.6 mm)
+  // The white cable socket lies flat, so the cable leaves straight ahead
+  sketch socket_plan on xy(1.59 mm) { outline = rect(7.6 mm, 7.9 mm, center: [-13.5 mm, 0]) }
+  socket = extrude(socket_plan, 4.81 mm)
+  color socket.sides "#ece9df"
+  color socket.top "#f3f1e8"
+  color socket.bottom "#ece9df"
+  sketch mouth_plan on socket.left { outline = rect(6 mm, 3.4 mm, center: [0, 4 mm]) }
+  mouth = cut(mouth_plan, depth: 6 mm)
+  // The amplifier chip and the small parts round it
+  sketch chip_plan on xy(1.59 mm) { outline = rect(5 mm, 4.4 mm, center: [0.2 mm, 0]) }
+  chip = extrude(chip_plan, 1.1 mm)
+  color chip.top "#26282c"
+  color chip.sides "#26282c"
+  sketch parts_plan on xy(1.59 mm) {
+    outline = repeat(rect(1.6 mm, 0.8 mm), at: [[-5.8 mm, -3.7 mm], [-5.8 mm, -2.2 mm], [-5.8 mm, -0.7 mm], [-5.8 mm, 0.8 mm], [-5.8 mm, 2.3 mm], [-5.8 mm, 3.8 mm], [5.6 mm, 1.8 mm], [7 mm, 1.8 mm], [5.6 mm, -1.8 mm], [7 mm, -1.8 mm], [2 mm, 3.8 mm], [-2 mm, -3.8 mm], [2.4 mm, -3.7 mm]])
+  }
+  small_parts = extrude(parts_plan, 0.5 mm)
+  color small_parts.end "#b9a78a"
+  // Three angled pins: OUT, GND, VCC
+  sketch strip_plan on xy(1.59 mm) { outline = rect(2.5 mm, 7.6 mm, center: [11.26 mm, 0]) }
+  strip = extrude(strip_plan, 2.5 mm)
+  color strip.top "#1d1f23"
+  color strip.sides "#1d1f23"
+  let bend = formula(is: polygon([[10.94 mm, -1 mm], [11.58 mm, -1 mm], [11.58 mm, 4.68 mm], [19 mm, 4.68 mm], [19 mm, 5.32 mm], [10.94 mm, 5.32 mm]]))
+  sketch gnd_plan on xz(-0.32 mm) { outline = bend() }
+  gnd_pin = extrude(gnd_plan, 0.64 mm)
+  sketch out_plan on xz(-2.86 mm) { outline = bend() }
+  out_pin = extrude(out_plan, 0.64 mm)
+  sketch vcc_plan on xz(2.22 mm) { outline = bend() }
+  vcc_pin = extrude(vcc_plan, 0.64 mm)
+  color gnd_pin.sides + out_pin.sides + vcc_pin.sides "#d9b45b"
+  color gnd_pin.start + out_pin.start + vcc_pin.start "#d9b45b"
+  color gnd_pin.end + out_pin.end + vcc_pin.end "#d9b45b"
+
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, -1], x: [1, 0, 0])
+}

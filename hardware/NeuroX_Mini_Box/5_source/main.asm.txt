@@ -1,0 +1,40 @@
+partdown 3
+assembly "NeuroX mini box" {
+  use base = part("base.part")
+  use line = part("line.part")
+  use lid = part("lid.part")
+  use stop = part("stop.part")
+  use letters = part("letters.part")
+  use light = part("light.part")
+  use s3 = part("s3.part")
+  use pills = part("pill.part", copies: 2)
+  use oled = part("oled.part")
+  use buzzer = part("buzzer.part")
+  use screws = part("screw.part", copies: 2)
+
+  // The base and its blue rim are one print
+  joint line_on = fixed(base.o, line.o, same_way: true)
+  // The lid, the red button and the white letters are one print
+  joint lid_on = fixed(base.o, lid.o, same_way: true)
+  joint stop_in = fixed(lid.o, stop.o, same_way: true)
+  joint letters_in = fixed(lid.o, letters.o, same_way: true)
+  joint light_in = fixed(lid.o, light.o, same_way: true)
+
+  // The boards
+  joint s3_in = fixed(base.o, s3.o, same_way: true)
+  joint oled_in = fixed(lid.o, oled.o, same_way: true)
+  // Both pills lie chip side down in their card slots. Pill 1 (forehead) is at the back, beside GPIO 1. Pill 2 (temples) is in front, beside GPIO 4
+  frame pill_1 = place(origin: [-28.1 mm, 5.75 mm, 8.8 mm], z: [0, 0, 1], x: [1, 0, 0])
+  frame pill_2 = place(origin: [-28.1 mm, -5.75 mm, 8.8 mm], z: [0, 0, 1], x: [1, 0, 0])
+  joint pill_1_in = fixed(pill_1, pills[0].seat, same_way: true)
+  joint pill_2_in = fixed(pill_2, pills[1].seat, same_way: true)
+  frame nest = place(origin: [35.1 mm, 0, 1 mm], z: [0, 0, 1], x: [0, 1, 0])
+  joint buzzer_in = fixed(nest, buzzer.o, same_way: true)
+  // The screws come up from below
+  frame screw_front = place(origin: [-49.8 mm, -12 mm, 1.9 mm], z: [0, 0, 1])
+  frame screw_back = place(origin: [-49.8 mm, 12 mm, 1.9 mm], z: [0, 0, 1])
+  joint screw_1 = fixed(screw_front, screws[0].seat, same_way: true)
+  joint screw_2 = fixed(screw_back, screws[1].seat, same_way: true)
+  fit threads = threaded(screws, lid)
+  check no_collisions(sweep: [])
+}

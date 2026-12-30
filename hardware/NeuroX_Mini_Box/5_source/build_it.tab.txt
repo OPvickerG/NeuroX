@@ -1,0 +1,832 @@
+{
+ "title": "Build it",
+ "about": "Print it, wire it and close it",
+ "show": "build",
+ "format": "4.163",
+ "inputs": [
+  "110 mm <= base.length <= 112 mm",
+  "25.4 mm <= base.board_w <= 28.2 mm",
+  "56 mm <= base.board_l <= 57.6 mm",
+  "10.5 mm <= base.pin_room <= 14 mm",
+  "26.5 mm <= base.boot_from_usb <= 30 mm",
+  "3.2 mm <= base.boot_side <= 7 mm",
+  "1.6 mm <= base.wire_d <= 2.4 mm",
+  "0.6 mm <= base.line_h <= 1.2 mm",
+  "2 mm <= lid.lid_t <= 2.4 mm",
+  "0.4 mm <= lid.press_gap <= 1.2 mm",
+  "1.5 mm <= lid.button_top <= 3.5 mm",
+  "26.4 mm <= lid.oled_size <= 28.4 mm",
+  "22 mm <= lid.window_w <= 25 mm",
+  "11.5 mm <= lid.window_h <= 15 mm",
+  "screws.long = 8 mm"
+ ],
+ "before": [
+  {
+   "title": "Measure the boards and the buzzer",
+   "note": "ESP32-S3 board: {base.board_w as length:1} wide, {base.board_l as length:1} long without the metal radio module.\nOLED: up to {lid.oled_size - 0.4 mm as length:1} on each side.\nBuzzer: 12 mm round, at most 9.5 mm high.\nA ruler is fine. If yours differ, change those sizes before you print.\nSurer: if you have the file of the small fit card, print it first and lay both boards on it."
+  }
+ ],
+ "buy": [
+  {
+   "name": "{material} filament, midnight gray",
+   "parts": [
+    "base.part",
+    "lid.part"
+   ],
+   "note": "About {parts.mass as mass}, for: {parts}",
+   "inputs": [
+    "material = PLA or PETG or ABS"
+   ]
+  },
+  {
+   "name": "{material} filament, white",
+   "parts": [
+    "letters.part",
+    "light.part"
+   ],
+   "note": "Less than 1 g, for: {parts}",
+   "inputs": [
+    "material = PLA or PETG or ABS"
+   ]
+  },
+  {
+   "name": "{material} filament, blue",
+   "parts": [
+    "line.part"
+   ],
+   "note": "Less than 1 g, for: {parts}",
+   "inputs": [
+    "material = PLA or PETG or ABS"
+   ]
+  },
+  {
+   "name": "{material} filament, red",
+   "parts": [
+    "stop.part"
+   ],
+   "note": "Less than 1 g, for: {parts}",
+   "inputs": [
+    "material = PLA or PETG or ABS"
+   ]
+  },
+  {
+   "name": "Thin wire, 26 to 30 AWG, 2 m",
+   "note": "You need about 1 m. Several colors help. Jumper wires with the ends cut off work too.",
+   "count": 1
+  },
+  {
+   "name": "BioAmp cable, JST PH plug, 3 wires",
+   "note": "One usually comes with each pill.",
+   "count": 2
+  },
+  {
+   "name": "Gel electrode pads",
+   "note": "6 for each session.",
+   "count": 6
+  },
+  {
+   "name": "USB-C cable and a power bank",
+   "note": "The only supply while pads are on skin. It must not be charging then.",
+   "count": 1
+  },
+  {
+   "name": "Solder and electrical tape"
+  }
+ ],
+ "tools": [
+  "Soldering iron",
+  "Small wire cutters",
+  "2 mm hex key",
+  "Multimeter",
+  "Ruler"
+ ],
+ "making": [
+  {
+   "parts": [
+    "base.part",
+    "line.part"
+   ],
+   "inputs": [
+    "method = print"
+   ],
+   "steps": [
+    {
+     "title": "Print the base standing up",
+     "note": "Floor down, no supports, no brim.\nOnly the last {base.line_h as length:1} are blue, so it changes color once.\nColors in the print file: 1 midnight gray, 2 blue, 3 white, 4 red. Match them to your AMS slots.",
+     "do": {
+      "tool": "printer_3d"
+     }
+    }
+   ]
+  },
+  {
+   "parts": [
+    "lid.part",
+    "stop.part",
+    "letters.part",
+    "light.part"
+   ],
+   "inputs": [
+    "method = print"
+   ],
+   "steps": [
+    {
+     "title": "Print the lid face down",
+     "note": "Top face on the plate, no supports, no brim.\nMidnight gray, red and white are all in the first four layers.\nA textured plate gives the top a matt finish.",
+     "do": {
+      "tool": "printer_3d"
+     }
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "title": "Take both prints off the plate",
+   "note": "The colors are already part of each print. Nothing to glue.\nPress STOP a few times. It must spring back up.\nStrings in its slit? Clean them out with a needle.",
+   "moves": [
+    {
+     "add": "line",
+     "on": "base",
+     "from": "+z"
+    },
+    {
+     "add": [
+      "stop",
+      "letters",
+      "light"
+     ],
+     "on": "lid",
+     "from": "+z"
+    }
+   ]
+  },
+  {
+   "title": "Try every board in the base",
+   "note": "Solder nothing yet.\nBuzzer: into the round nest.\nPills: chips down, white sockets toward the six wire holes.\nESP32-S3 board: pins down, USB ports toward the open end.\nToo tight or loose? Change that size and print again now.\nThen take them all out.",
+   "do": {
+    "tool": "dry_fit",
+    "on": [
+     "base",
+     "buzzer",
+     "pills",
+     "s3"
+    ]
+   }
+  },
+  {
+   "title": "Wire pill 1, the forehead pill",
+   "note": "Cut 3 wires of 6 cm. Turn the ESP32-S3 board over, pins up.\nRed: VCC to 3V3, the first pin from the antenna. Never to 5V.\nBlack: GND to GND, the first pin on the other side.\nYellow: OUT to GPIO 1, the 4th pin on that same side.\nWrap each bare end once round its pin, near the black strip.\nThe iron is about 350 °C. Keep a window open.",
+   "show": [
+    "pills[0]",
+    "s3"
+   ],
+   "moves": [
+    {
+     "on": "s3",
+     "up": "-z"
+    }
+   ],
+   "wires": [
+    {
+     "color": "#d21f26",
+     "d": "1 mm",
+     "from": [
+      "pills[0]",
+      "18 mm",
+      "2.54 mm",
+      "5 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 56.64 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1 mm",
+     "from": [
+      "pills[0]",
+      "18 mm",
+      "0 mm",
+      "5 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 56.64 mm}",
+      "12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#f2c21a",
+     "d": "1 mm",
+     "from": [
+      "pills[0]",
+      "18 mm",
+      "-2.54 mm",
+      "5 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 49.02 mm}",
+      "12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Wire pill 2, the temple pill",
+   "note": "Again 3 wires of 6 cm.\nRed: VCC to the same 3V3 pin.\nBlack: GND to the same GND pin.\nGreen: OUT to GPIO 4, the 4th pin on the 3V3 side.",
+   "show": [
+    "pills[1]",
+    "s3"
+   ],
+   "wires": [
+    {
+     "color": "#d21f26",
+     "d": "1 mm",
+     "from": [
+      "pills[1]",
+      "18 mm",
+      "2.54 mm",
+      "5 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 56.64 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1 mm",
+     "from": [
+      "pills[1]",
+      "18 mm",
+      "0 mm",
+      "5 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 56.64 mm}",
+      "12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#2fa04a",
+     "d": "1 mm",
+     "from": [
+      "pills[1]",
+      "18 mm",
+      "-2.54 mm",
+      "5 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 49.02 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Wire the buzzer",
+   "note": "Wear glasses for snipping. Mark the + leg, the longer one. Bend both legs flat to the outside and snip them to about 4 mm. Point them down, the ends fly.\nCut 2 wires of 6 cm.\nOrange: the + leg to GPIO 13, the 4th pin from the USB end on the 3V3 side.\nBlack: the other leg to GND, the last pin at the USB end on the other side.",
+   "show": [
+    "buzzer",
+    "s3"
+   ],
+   "moves": [
+    {
+     "tool": "wire_cutters",
+     "on": "buzzer.legs.end"
+    }
+   ],
+   "wires": [
+    {
+     "color": "#f0801f",
+     "d": "1 mm",
+     "from": [
+      "buzzer",
+      "-3.8 mm",
+      0,
+      "10.6 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 10.92 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1 mm",
+     "from": [
+      "buzzer",
+      "3.8 mm",
+      0,
+      "10.6 mm"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 3.30 mm}",
+      "12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Wire the OLED",
+   "note": "Cut 4 wires of 12 cm, so the lid can lie open behind the base.\nRed: VCC to the second 3V3 pin.\nBlack: GND to the last but one pin at the USB end, on the GND side.\nBlue: SDA to GPIO 8, the 12th pin on the 3V3 side.\nWhite: SCL to GPIO 9, the 15th pin on that side.\nGo by the names on your OLED. On some, VCC and GND are swapped.\nWrap tape round the four finished joints. They end up close to a pill.",
+   "show": [
+    "oled",
+    "s3"
+   ],
+   "wires": [
+    {
+     "color": "#1e2024",
+     "d": "1 mm",
+     "from": [
+      "oled",
+      "{lid.oled_x + -3.81 mm}",
+      "12.4 mm",
+      "{base.rim + lid.lid_t - 7.4 mm}"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 5.84 mm}",
+      "12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#d21f26",
+     "d": "1 mm",
+     "from": [
+      "oled",
+      "{lid.oled_x + -1.27 mm}",
+      "12.4 mm",
+      "{base.rim + lid.lid_t - 7.4 mm}"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 54.10 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#eceff3",
+     "d": "1 mm",
+     "from": [
+      "oled",
+      "{lid.oled_x + 1.27 mm}",
+      "12.4 mm",
+      "{base.rim + lid.lid_t - 7.4 mm}"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 21.08 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    },
+    {
+     "color": "#2f6fe0",
+     "d": "1 mm",
+     "from": [
+      "oled",
+      "{lid.oled_x + 3.81 mm}",
+      "12.4 mm",
+      "{base.rim + lid.lid_t - 7.4 mm}"
+     ],
+     "to": [
+      "s3",
+      "{base.length / 2 - 28.70 mm}",
+      "-12.7 mm",
+      "{base.board_z - 8.5 mm}"
+     ],
+     "ends": [
+      "solder",
+      "solder"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Test it before you close it",
+   "note": "No pads on skin for this.\nSet the multimeter to beep and touch 3V3 and GND, then 5V and GND. It must stay silent both times.\nPlug USB into a computer and load your sender sketch. The light on the board must glow.\nThe OLED stays dark until your sketch has code for it.",
+   "do": "laptop"
+  },
+  {
+   "title": "Drop the buzzer into its nest",
+   "note": "Put tape over its two joints first. The ESP32-S3 board sits right above them.\nSound hole down, the wires out to the sides.",
+   "moves": [
+    {
+     "on": "base",
+     "up": "+z"
+    },
+    {
+     "tool": "tape",
+     "on": "buzzer.can.end"
+    },
+    {
+     "add": "buzzer",
+     "on": "base",
+     "from": "+z"
+    }
+   ]
+  },
+  {
+   "title": "Slide the pills in, cables plugged",
+   "note": "First plug a cable into each pill. The plug fits only one way.\nPill 1 goes at the back, pill 2 in front. The front is the side with the sound grooves.\nChips down, white sockets to the wire holes. Lay the pill flat about 7 mm to the right, then slide it left under the lips. It climbs a small bump and drops behind it.",
+   "moves": [
+    {
+     "add": "pills",
+     "on": "base",
+     "from": "+z",
+     "slide": [
+      "7 mm",
+      0,
+      "0.7 mm"
+     ],
+     "past": [
+      "base"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Lay the six wires in the grooves",
+   "note": "One wire in each half hole, over the low wall behind it.\nLeave a little slack inside.\nFrom back to front, each pill has REF, IN+, IN−. Go by these names, not by the wire colors.",
+   "show": [
+    "pills"
+   ],
+   "wires": [
+    {
+     "color": "#f2c21a",
+     "d": "1.2 mm",
+     "from": [
+      "pills[0]",
+      "-17 mm",
+      "-2 mm",
+      "4 mm"
+     ],
+     "to": [
+      "{-base.length / 2 - 45 mm}",
+      "8.45 mm",
+      "5 mm"
+     ],
+     "ends": [
+      "plug",
+      "attached"
+     ],
+     "via": [
+      [
+       "{-base.length / 2 + 6.4 mm}",
+       "8.45 mm",
+       "6.3 mm"
+      ],
+      [
+       "{-base.length / 2 + 3.9 mm}",
+       "8.45 mm",
+       "5.6 mm"
+      ],
+      [
+       "{-base.length / 2 + 1 mm}",
+       "8.45 mm",
+       "6.5 mm"
+      ]
+     ]
+    },
+    {
+     "color": "#d21f26",
+     "d": "1.2 mm",
+     "from": [
+      "pills[0]",
+      "-17 mm",
+      "0 mm",
+      "4 mm"
+     ],
+     "to": [
+      "{-base.length / 2 - 45 mm}",
+      "5.75 mm",
+      "5 mm"
+     ],
+     "ends": [
+      "plug",
+      "attached"
+     ],
+     "via": [
+      [
+       "{-base.length / 2 + 6.4 mm}",
+       "5.75 mm",
+       "6.3 mm"
+      ],
+      [
+       "{-base.length / 2 + 3.9 mm}",
+       "5.75 mm",
+       "5.6 mm"
+      ],
+      [
+       "{-base.length / 2 + 1 mm}",
+       "5.75 mm",
+       "6.5 mm"
+      ]
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1.2 mm",
+     "from": [
+      "pills[0]",
+      "-17 mm",
+      "2 mm",
+      "4 mm"
+     ],
+     "to": [
+      "{-base.length / 2 - 45 mm}",
+      "3.05 mm",
+      "5 mm"
+     ],
+     "ends": [
+      "plug",
+      "attached"
+     ],
+     "via": [
+      [
+       "{-base.length / 2 + 6.4 mm}",
+       "3.05 mm",
+       "6.3 mm"
+      ],
+      [
+       "{-base.length / 2 + 3.9 mm}",
+       "3.05 mm",
+       "5.6 mm"
+      ],
+      [
+       "{-base.length / 2 + 1 mm}",
+       "3.05 mm",
+       "6.5 mm"
+      ]
+     ]
+    },
+    {
+     "color": "#f2c21a",
+     "d": "1.2 mm",
+     "from": [
+      "pills[1]",
+      "-17 mm",
+      "-2 mm",
+      "4 mm"
+     ],
+     "to": [
+      "{-base.length / 2 - 45 mm}",
+      "-3.05 mm",
+      "5 mm"
+     ],
+     "ends": [
+      "plug",
+      "attached"
+     ],
+     "via": [
+      [
+       "{-base.length / 2 + 6.4 mm}",
+       "-3.05 mm",
+       "6.3 mm"
+      ],
+      [
+       "{-base.length / 2 + 3.9 mm}",
+       "-3.05 mm",
+       "5.6 mm"
+      ],
+      [
+       "{-base.length / 2 + 1 mm}",
+       "-3.05 mm",
+       "6.5 mm"
+      ]
+     ]
+    },
+    {
+     "color": "#d21f26",
+     "d": "1.2 mm",
+     "from": [
+      "pills[1]",
+      "-17 mm",
+      "0 mm",
+      "4 mm"
+     ],
+     "to": [
+      "{-base.length / 2 - 45 mm}",
+      "-5.75 mm",
+      "5 mm"
+     ],
+     "ends": [
+      "plug",
+      "attached"
+     ],
+     "via": [
+      [
+       "{-base.length / 2 + 6.4 mm}",
+       "-5.75 mm",
+       "6.3 mm"
+      ],
+      [
+       "{-base.length / 2 + 3.9 mm}",
+       "-5.75 mm",
+       "5.6 mm"
+      ],
+      [
+       "{-base.length / 2 + 1 mm}",
+       "-5.75 mm",
+       "6.5 mm"
+      ]
+     ]
+    },
+    {
+     "color": "#1e2024",
+     "d": "1.2 mm",
+     "from": [
+      "pills[1]",
+      "-17 mm",
+      "2 mm",
+      "4 mm"
+     ],
+     "to": [
+      "{-base.length / 2 - 45 mm}",
+      "-8.45 mm",
+      "5 mm"
+     ],
+     "ends": [
+      "plug",
+      "attached"
+     ],
+     "via": [
+      [
+       "{-base.length / 2 + 6.4 mm}",
+       "-8.45 mm",
+       "6.3 mm"
+      ],
+      [
+       "{-base.length / 2 + 3.9 mm}",
+       "-8.45 mm",
+       "5.6 mm"
+      ],
+      [
+       "{-base.length / 2 + 1 mm}",
+       "-8.45 mm",
+       "6.5 mm"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Lower the ESP32-S3 board in",
+   "note": "Pins down, USB ports toward the open end. Press until it sits on the ribs.\nFold the spare wire into the gaps beside the ribs, never on top of one.",
+   "moves": [
+    {
+     "add": "s3",
+     "on": "base",
+     "from": "+z"
+    }
+   ]
+  },
+  {
+   "title": "Put the OLED in the lid",
+   "note": "Lid face down behind the base. Glass to the window, pins to the back edge.\nHold it with two strips of tape, so it stays in while you close.",
+   "moves": [
+    {
+     "on": "lid",
+     "up": "-z"
+    },
+    {
+     "add": "oled",
+     "on": "lid",
+     "from": "-z"
+    }
+   ],
+   "do": {
+    "tool": "tape",
+    "body": "oled",
+    "from": "-z",
+    "d": "7 mm",
+    "along": [
+     [
+      [
+       "{lid.oled_x - 6 mm}",
+       "-15.1 mm",
+       "{base.rim + lid.lid_t - 3.65 mm}"
+      ],
+      [
+       "{lid.oled_x - 6 mm}",
+       "-8 mm",
+       "{base.rim + lid.lid_t - 3.65 mm}"
+      ]
+     ],
+     [
+      [
+       "{lid.oled_x + 6 mm}",
+       "-15.1 mm",
+       "{base.rim + lid.lid_t - 3.65 mm}"
+      ],
+      [
+       "{lid.oled_x + 6 mm}",
+       "-8 mm",
+       "{base.rim + lid.lid_t - 3.65 mm}"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "title": "Click the lid on",
+   "note": "Turn the lid over onto the base. The OLED wires go over the pills.\nCheck that each electrode wire lies in its groove.\nPress along both long sides until all four clips click.",
+   "moves": [
+    {
+     "on": "base",
+     "up": "+z"
+    },
+    {
+     "add": "lid",
+     "on": "base",
+     "from": "+z",
+     "by": "snap",
+     "past": [
+      "line"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Screw the wire end shut",
+   "note": "Two M3 screws from below, with the 2 mm hex key.\nStop as soon as the heads touch. Threads in plastic strip easily.\nTo open it later: screws out first, then lift the lid at the wire end.",
+   "moves": [
+    {
+     "add": "screws",
+     "on": "base",
+     "from": "-z",
+     "by": "screw",
+     "with": "hex_key"
+    }
+   ]
+  },
+  {
+   "title": "First run with the pads on",
+   "note": "Mains voltage could reach the pads through a faulty charger. So with pads on, use only a power bank that is not charging and not connected to anything else. Take the pads off before you plug in any other cable.\nCable 1: forehead pads. Cable 2: temple pads.\nWheels off the floor: unlock, press STOP, and the light must turn red. Then start a drive and pull the USB cable. The wheels must stop within a second. If not, don't drive.\nKeep the box out of a hot car. PLA goes soft near 55 °C."
+  }
+ ]
+}

@@ -1,0 +1,127 @@
+partdown 3
+part "Lid" {
+  // why: midnight gray is the filament that he already has
+  material "PLA"
+  color "#2b303d"
+  // why: no supports, because the red and white plastic fills the shallow beds in the same print
+  made by print(walls: 3, infill: 20, supports: false, multicolor: true, piece: "lid")
+  or made by print(process: "SLS"), material "PA12"
+  use base = part("base.part")
+
+  param lid_t = 2 mm in 2..3 mm "Lid thickness"
+  param ink = 0.6 mm in 0.4..0.8 mm "Depth of the colors"
+  param press_gap = 0.6 mm in 0.4..1.2 mm "Gap above the BOOT button"
+  param button_top = 2.5 mm in 1.5..3.5 mm "Height of the BOOT button"
+  param tongue_t = 1.6 mm in 1.4..1.8 mm "STOP tongue thickness"
+  param oled_x = -31.8 mm "Middle of the OLED"
+  param oled_size = 28.4 mm in 26.4..28.4 mm "OLED pocket"
+  param window_w = 24.4 mm in 22..25 mm "OLED window width"
+  param window_h = 13.6 mm in 11.5..15 mm "OLED window height"
+
+  let hx = base.length / 2
+  let iy = base.width / 2 - base.wall
+  let under = base.rim
+  let top = base.rim + lid_t
+  let board_x = hx - 1.4 mm
+  let boot = [board_x - base.boot_from_usb, base.boot_side]
+  let light = [board_x - 18.4 mm, -5.18 mm]
+  let board_top = base.board_z + 1.6 mm
+
+  // The flat plate. Its top edge starts at 45 degrees and rounds down, so it prints face down without support
+  sketch plate_plan on xy(under - 1 mm) { outline = rect(base.length, base.width, corner: base.corner) }
+  plate = extrude(plate_plan, lid_t + 1.828 mm)
+  top_edge = fillet(edges(plate.top, plate.sides), 2.828 mm)
+  flat_top = cut(above: xy(top))
+  flat_under = cut(below: xy(under))
+
+  // The top of the USB bay, level with the ports, so the plug's grip doesn't hit the lid
+  sketch usb_top_plan on xy(top + 1 mm) { outline = rect(4 mm, base.usb_bay, center: [hx + 1 mm, 0]) }
+  usb_top = cut(usb_top_plan, depth: lid_t + 2 mm)
+
+  // A frame round the OLED. It is open where the pills' pins may stand up
+  sketch frame_plan on xy(under - 1.8 mm) {
+    ring = rect(oled_size + 2.4 mm, 30.4 mm, center: [oled_x, 0]) - rect(oled_size, oled_size, center: [oled_x, 0])
+    gap = rect(2 mm, 9.2 mm, center: [oled_x + oled_size / 2 + 0.6 mm, 6.3 mm])
+    outline = ring - gap - mirror(gap, across: x)
+  }
+  oled_frame = extrude(frame_plan, 2 mm)
+  // The glass sinks 1 mm into the lid
+  sketch glass_plan on xy(top - 1 mm) { outline = rect(oled_size, oled_size, center: [oled_x, 0]) }
+  glass_seat = cut(glass_plan, depth: lid_t)
+  // Room for the solder dots of the OLED's four pins
+  sketch dots_plan on xy(top - ink) { outline = rect(13 mm, 3.8 mm, center: [oled_x, 12.3 mm]) }
+  solder_room = cut(dots_plan, depth: 1 mm)
+  // The window shows the lit picture and the black glass round it
+  sketch window_plan on xy(top) { outline = rect(window_w, window_h, center: [oled_x, 1.4 mm], corner: 1.6 mm) }
+  window = cut(window_plan, depth: 3 mm)
+  sketch bevel_plan on xy(top) { outline = rect(window_w + 1 mm, window_h + 1 mm, center: [oled_x, 1.4 mm], corner: 2.1 mm) }
+  window_bevel = cut(bevel_plan, depth: 0.5 mm, draft: 45 deg)
+
+  // The panel that closes the wire port, with the upper halves of the six holes
+  sketch panel_plan on xy(6.5 mm) { outline = rect(2 mm, 19.8 mm, center: [-hx + 1 mm, 0]) }
+  panel = extrude(panel_plan, under - 6 mm)
+  sketch panel_back_plan on xy(8.2 mm) { outline = rect(4.4 mm, 19.8 mm, center: [-hx + 2.2 mm, 0]) }
+  panel_back = extrude(panel_back_plan, under - 7.7 mm)
+  sketch wire_plan on yz(-hx - 1 mm) {
+    three = repeat(circle(d: base.wire_d), at: [[3.05 mm, 6.5 mm], [5.75 mm, 6.5 mm], [8.45 mm, 6.5 mm]])
+    outline = three + mirror(three, across: y)
+  }
+  // The bar that bends the wires down behind the port, so a pull stops there
+  sketch bar_plan on xy(6.4 mm) { outline = rect(1.2 mm, 24 mm, center: [-hx + 3.9 mm, 0]) }
+  wire_bar = extrude(bar_plan, under - 5.9 mm)
+  // Posts for the two screws
+  sketch post_plan on xy(4.2 mm) { outline = repeat(circle(d: 5.4 mm), at: [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm]]) }
+  posts = extrude(post_plan, under - 3.7 mm)
+  sketch pilot_plan on xy(12.6 mm) { outline = repeat(circle(d: 2.5 mm), at: [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm]]) }
+  pilots = cut(pilot_plan, depth: 9 mm)
+  sketch wire_cut_plan on yz(-hx + 2.05 mm) {
+    three = repeat(circle(d: base.wire_d), at: [[3.05 mm, 6.5 mm], [5.75 mm, 6.5 mm], [8.45 mm, 6.5 mm]])
+    outline = three + mirror(three, across: y)
+  }
+  wire_holes = cut(wire_cut_plan, depth: 3 mm)
+
+  // Four clicks hold the long sides down. Each stands 0.25 mm over the wall's face, so a finger can press it in
+  let click = formula(is: polygon([[iy - 1.35 mm, under + 0.2 mm], [iy - 1.35 mm, under - 3.3 mm], [iy - 0.35 mm, under - 3.3 mm], [iy - 0.15 mm, under - 3.1 mm], [iy + 0.25 mm, under - 2.45 mm], [iy + 0.25 mm, under - 2.2 mm], [iy - 0.15 mm, under - 1.8 mm], [iy - 0.15 mm, under + 0.2 mm]]))
+  sketch click_plan on yz(-14 mm) { outline = click() + mirror(click(), across: y) }
+  clicks_left = extrude(click_plan, 7 mm)
+  sketch click_right_plan on yz(36 mm) { outline = click() + mirror(click(), across: y) }
+  clicks_right = extrude(click_right_plan, 8 mm)
+
+  // Three thin pads end just above the USB ports and the radio module, so the board can't rattle
+  sketch usb_pad_plan on xy(under - 0.2 mm) { outline = repeat(rect(4.5 mm, 5 mm), at: [[49.6 mm, 5.96 mm], [49.6 mm, -5.96 mm]]) }
+  usb_pads = extrude(usb_pad_plan, 0.4 mm)
+  sketch can_pad_plan on xy(under - 0.4 mm) { outline = rect(6 mm, 10 mm, center: [5 mm, 0]) }
+  can_pad = extrude(can_pad_plan, 0.6 mm)
+
+  // A short tube over the S3's light, so the glowing O stays bright and nothing else glows
+  sketch tube_plan on xy(under - 1.5 mm) { outline = circle(d: 9.4 mm, center: light) }
+  light_tube = extrude(tube_plan, 1.7 mm)
+  sketch tube_bore_plan on xy(top) { outline = circle(d: 6.8 mm, center: light) }
+  light_bore = cut(tube_bore_plan, depth: 5 mm)
+  sketch light_seat_plan on xy(top) { outline = circle(d: 7.6 mm, center: light) }
+  light_seat = cut(light_seat_plan, depth: 0.8 mm)
+
+  // STOP: a springy tongue, thinner than the lid, cut free on three sides
+  sketch thin_plan on xy(top - tongue_t) { outline = slot(from: [20.5 mm, 5.1 mm], to: [60 mm, 5.1 mm], width: 10.8 mm) & rect(40 mm, 12 mm, center: [27 mm, 5.1 mm]) }
+  thin = cut(thin_plan, depth: 1.5 mm)
+  // The slits end in round holes, because a sharp end is where it would crack
+  sketch slit_plan on xy(top) {
+    long = (slot(from: [20.5 mm, 5.1 mm], to: [60 mm, 5.1 mm], width: 10.2 mm) - slot(from: [20.5 mm, 5.1 mm], to: [60 mm, 5.1 mm], width: 9 mm)) & rect(40 mm, 12 mm, center: [25.2 mm, 5.1 mm])
+    outline = long + circle(d: 1.6 mm, center: [45.2 mm, 0.1 mm]) + circle(d: 1.6 mm, center: [45.2 mm, 10.1 mm])
+  }
+  slit = cut(slit_plan, depth: 3 mm)
+  // The nub under STOP. It never rests on the BOOT button
+  sketch nub_plan on xy(board_top + button_top + press_gap) { outline = circle(d: 4.2 mm, center: boot) }
+  nub = extrude(nub_plan, top - tongue_t + 0.2 mm - (board_top + button_top + press_gap))
+
+  // Shallow beds for the red button and the white letters
+  sketch red_bed_plan on xy(top) { outline = slot(from: [20.5 mm, 5.1 mm], to: [60 mm, 5.1 mm], width: 9 mm) & rect(26 mm, 12 mm, center: [23 mm, 5.1 mm]) }
+  red_bed = cut(red_bed_plan, depth: ink)
+  sketch name_plan on xy(top) { outline = move(import("neurox.svg"), by: [-55 mm, -17 mm]) }
+  name_bed = cut(name_plan, depth: ink)
+  sketch marks_plan on xy(top) { outline = move(import("marks.svg"), by: [-55 mm, -17 mm]) }
+  marks_bed = cut(marks_plan, depth: ink)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(origin: [0, 0, top], z: [0, 0, 1])
+}

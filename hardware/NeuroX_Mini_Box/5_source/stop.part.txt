@@ -1,0 +1,19 @@
+partdown 3
+part "STOP button" {
+  // why: red is one of the filaments that he already has
+  material "PLA"
+  color "#d61a1f"
+  made by print(walls: 3, infill: 20, supports: false, multicolor: true, piece: "lid")
+  or made by print(process: "SLS"), material "PA12"
+  use base = part("base.part")
+  use lid = part("lid.part")
+  let top = base.rim + lid.lid_t
+  // The red top of the springy tongue, with the letters left open for white
+  sketch red_plan on xy(top - lid.ink) {
+    pill = slot(from: [20.5 mm, 5.1 mm], to: [60 mm, 5.1 mm], width: 9 mm) & rect(26 mm, 12 mm, center: [23 mm, 5.1 mm])
+    word = move(import("stop.svg"), by: [-55 mm, -17 mm])
+    outline = pill - word
+  }
+  red = extrude(red_plan, lid.ink)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

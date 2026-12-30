@@ -1,0 +1,185 @@
+partdown 3
+part "Base" {
+  // why: midnight gray, white, blue and red are the filaments that he already has
+  material "PLA"
+  color "#2b303d"
+  made by print(walls: 3, infill: 20, supports: false, multicolor: true, piece: "base")
+  or made by print(process: "SLS"), material "PA12"
+
+  // why: 10.5 mm is enough for wires soldered to the pins. Jumper plugs on the pins need about 21 mm, which makes the box that much taller
+  param pin_room = 10.5 mm in 10.5..24 mm "Room under the S3 board"
+  param line_h = 1.2 mm in 0.6..1.2 mm "Blue line"
+  // why: measured on his own photo, his S3 is the 28 mm wide board with the pin rows 25.4 mm apart
+  param board_w = 27.94 mm in 25.4..28.2 mm "S3 board width"
+  param board_l = 57.15 mm in 56..57.6 mm "S3 board length"
+  // Where BOOT sits on the board. The nub under STOP and the rib under BOOT follow these
+  param boot_from_usb = 28.25 mm in 26.5..30 mm "BOOT, from the USB end"
+  param boot_side = 5.1 mm in 3.2..7 mm "BOOT, from the middle"
+  param wire_d = 2 mm in 1.6..2.4 mm "Hole for each electrode wire"
+
+  // why: the lettering and the seats for the boards are drawn for this length and width, so they are fixed
+  let length = 110 mm
+  let width = 34 mm
+  let corner = 4.5 mm
+  let wall = 2 mm
+  let floor_t = 2 mm
+  let pill_z = 7.2 mm
+  let hx = length / 2
+  let hy = width / 2
+  let iy = hy - wall
+  let board_z = floor_t + pin_room
+  let rim = board_z + 5.3 mm
+  let split_z = rim - line_h
+  let board_x = hx - 1.4 mm
+  let shoulder = board_x - board_l
+  let sink = 0.5 mm
+  let boot_x = board_x - boot_from_usb
+  let usb_bay = 25 mm
+
+  // The outside, a slim bar with soft corners
+  sketch outer_plan on xy(-0.828 mm) { outline = rect(length, width, corner: corner) }
+  tub = extrude(outer_plan, split_z + 0.828 mm)
+  // The bottom edge starts at 45 degrees and rounds up, so it prints without support
+  bottom_edge = fillet(edges(tub.bottom, tub.sides), 2.828 mm)
+  flat_bottom = cut(below: xy)
+
+  // The room inside
+  sketch room_plan on xy(split_z) { outline = rect(length - 2 * wall, width - 2 * wall, corner: corner - wall) }
+  room = cut(room_plan, depth: split_z - floor_t)
+
+  // The right wall is thinner beside the S3, so its USB ports reach the outside
+  sketch usb_wall_plan on xy(split_z) { outline = rect(3 mm, board_w + 0.56 mm, center: [hx - 2.65 mm, 0], corner: 0.4 mm) }
+  usb_wall = cut(usb_wall_plan, depth: split_z - board_z + 0.2 mm)
+
+  // Straight corners there, for the ends of the board's two pin rows
+  sketch strip_room_plan on xy(split_z) { outline = rect(8 mm, board_w + 0.66 mm, center: [hx - 5.8 mm, 0], corner: 0.4 mm) }
+  strip_room = cut(strip_room_plan, depth: split_z - floor_t)
+
+  // why: the plastic grip of a USB-C plug is up to 12.4 x 6.5 mm, and it must reach the port, or the plug doesn't click in
+  sketch usb_plan on yz(hx + 1 mm) { outline = rect(usb_bay, 10 mm, center: [0, board_z + 4.6 mm], corner: 1.6 mm) }
+  // One open bay for both USB-C ports, so the board drops straight in and the plug goes in all the way
+  usb_notches = cut(usb_plan, depth: 2.2 mm)
+
+  // The six electrode wires leave here, three for each pill
+  sketch cable_plan on yz(-hx + wall + 0.05 mm) {
+    gate = rect(20.2 mm, rim, center: [0, 6.5 mm + rim / 2])
+    three = repeat(circle(d: wire_d), at: [[3.05 mm, 6.5 mm], [5.75 mm, 6.5 mm], [8.45 mm, 6.5 mm]])
+    outline = gate + three + mirror(three, across: y)
+  }
+  cable_gate = cut(cable_plan, depth: 3 mm)
+
+  // A low wall that the wires bend over, so a pull stops here and not at the pills
+  sketch bend_plan on xy(floor_t - sink) { outline = rect(1.2 mm, 17.8 mm, center: [-hx + 6.4 mm, 0]) }
+  bend_wall = extrude(bend_plan, 4 mm)
+
+  // Pads for the two screws that come up from below
+  sketch pad_plan on xy(floor_t - sink) { outline = repeat(circle(d: 9 mm), at: [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm]]) }
+  screw_pads = extrude(pad_plan, 2.4 mm)
+
+  // Card slots for the two pills: outer side
+  sketch stop_plan on xy(floor_t - sink) {
+    block = rect(5.4 mm, iy + sink - 9.9 mm, center: [-hx + 11.3 mm, (iy + sink + 9.9 mm) / 2])
+    outline = block + mirror(block, across: x)
+  }
+  pill_stops = extrude(stop_plan, rim - 3.6 mm)
+  sketch lip_plan on yz(-hx + 13.9 mm) {
+    grip = polygon([[10.15 mm, 1.5 mm], [iy + sink, 1.5 mm], [iy + sink, pill_z + 3.4 mm], [10.3 mm, pill_z + 3.4 mm], [10.3 mm, pill_z + 2.5 mm], [10.9 mm, pill_z + 1.9 mm], [10.9 mm, pill_z], [10.15 mm, pill_z]])
+    outline = grip + mirror(grip, across: y)
+  }
+  pill_lips = extrude(lip_plan, 3.9 mm)
+
+  // Card slots: the rib between the pills
+  sketch mid_plan on yz(-hx + 13.9 mm) {
+    outline = polygon([[-1.35 mm, 1.5 mm], [1.35 mm, 1.5 mm], [1.35 mm, pill_z], [0.6 mm, pill_z], [0.6 mm, pill_z + 1.9 mm], [1.2 mm, pill_z + 2.5 mm], [1.2 mm, pill_z + 3.4 mm], [-1.2 mm, pill_z + 3.4 mm], [-1.2 mm, pill_z + 2.5 mm], [-0.6 mm, pill_z + 1.9 mm], [-0.6 mm, pill_z], [-1.35 mm, pill_z]])
+  }
+  mid_rib = extrude(mid_plan, 7 mm)
+  sketch mid_end_plan on xy(floor_t - sink) { outline = rect(5 mm, 2.7 mm, center: [-hx + 11.5 mm, 0]) }
+  mid_stop = extrude(mid_end_plan, pill_z + 3.4 mm - 1.5 mm)
+  sketch mid_shelf_plan on xy(floor_t - sink) { outline = rect(19.8 mm, 2.7 mm, center: [-hx + 30.3 mm, 0]) }
+  mid_shelf = extrude(mid_shelf_plan, pill_z - 1.5 mm)
+
+  // Shelves under the inner ends of the pills, and posts that hold the OLED up against the lid
+  sketch shelf_plan on xy(floor_t - sink) {
+    shelf = rect(6.7 mm, 1.4 mm, center: [-hx + 36.85 mm, 10.85 mm])
+    outline = shelf + mirror(shelf, across: x)
+  }
+  pill_shelves = extrude(shelf_plan, pill_z - 1.5 mm)
+  sketch post_plan on xy(floor_t - sink) {
+    post = rect(3.6 mm, iy + sink - 11.1 mm, center: [-hx + 35.3 mm, (iy + sink + 11.1 mm) / 2])
+    outline = post + mirror(post, across: x)
+  }
+  oled_posts = extrude(post_plan, rim - 3.6 mm)
+
+  // A small bump behind each pill keeps it from sliding back
+  sketch bump_plan on xz(-12 mm) { outline = polygon([[-hx + 39.75 mm, 1.5 mm], [-hx + 41 mm, 1.5 mm], [-hx + 41 mm, pill_z + 0.1 mm], [-hx + 40.4 mm, pill_z + 0.7 mm], [-hx + 39.75 mm, pill_z + 0.7 mm]]) }
+  bumps = extrude(bump_plan, 1.85 mm)
+  more_bumps = mirror(bumps, across: xz)
+  sketch mid_bump_plan on xz(-1.35 mm) { outline = polygon([[-hx + 39.75 mm, 1.5 mm], [-hx + 41 mm, 1.5 mm], [-hx + 41 mm, pill_z + 0.1 mm], [-hx + 40.4 mm, pill_z + 0.7 mm], [-hx + 39.75 mm, pill_z + 0.7 mm]]) }
+  mid_bump = extrude(mid_bump_plan, 2.7 mm)
+
+  // Two stops behind the S3 board take the push of the USB plug
+  sketch s3_stop_plan on xy(floor_t - sink) {
+    stop = rect(1.85 mm, iy + sink - 9.9 mm, center: [shoulder - 1.275 mm, (iy + sink + 9.9 mm) / 2])
+    outline = stop + mirror(stop, across: x)
+  }
+  s3_stops = extrude(s3_stop_plan, board_z + 0.4 mm)
+
+  // Slim guides center the board between the walls
+  sketch guide_plan on yz(6 mm) {
+    guide = polygon([[iy + sink, 1.5 mm], [board_w / 2 + 0.2 mm, 1.5 mm], [board_w / 2 + 0.2 mm, board_z + 0.3 mm], [iy, board_z + 1.7 mm], [iy + sink, board_z + 1.7 mm]])
+    outline = guide + mirror(guide, across: y)
+  }
+  guides = extrude(guide_plan, 2 mm)
+  more_guides = repeat(guides, at: [[0, 0, 0], [24 mm, 0, 0], [41 mm, 0, 0]])
+
+  // Three ribs carry the board. The middle one stands right under the BOOT button
+  sketch rib_plan on xy(floor_t - sink) {
+    outline = repeat(rect(2 mm, 17 mm), at: [[1.5 mm, 0], [boot_x, 0], [44.8 mm, 0]])
+  }
+  board_ribs = extrude(rib_plan, board_z - 1.5 mm)
+
+  // A round nest for the buzzer, under the board
+  sketch nest_plan on xy(floor_t - sink) { outline = circle(d: 15.4 mm, center: [35.1 mm, 0]) }
+  nest = extrude(nest_plan, 4.5 mm)
+  sketch nest_bore_plan on xy(6.5 mm) { outline = circle(d: 12.6 mm, center: [35.1 mm, 0]) }
+  nest_bore = cut(nest_bore_plan, depth: 5.5 mm)
+
+  // Sound grooves: open under the buzzer, and running out to the front edge, so a table can't block them
+  sketch sound_plan on xy(1 mm) {
+    middle = slot(from: [35.1 mm, 4.6 mm], to: [35.1 mm, -20 mm], width: 1.4 mm)
+    inner = slot(from: [37.6 mm, 4 mm], to: [37.6 mm, -20 mm], width: 1.4 mm)
+    outer = slot(from: [40.1 mm, 2.2 mm], to: [40.1 mm, -20 mm], width: 1.4 mm)
+    outline = middle + inner + outer + mirror(inner + outer, across: y, at: 35.1 mm)
+  }
+  sound_grooves = cut(sound_plan, depth: 2 mm)
+
+  // Screw holes: a seat for the button head, two bridging steps, then the hole
+  let screw_at = [[-hx + 5.2 mm, 12 mm], [-hx + 5.2 mm, -12 mm]]
+  sketch head_plan on xy(1.9 mm) { outline = repeat(circle(d: 6.4 mm), at: screw_at) }
+  head_seats = cut(head_plan, depth: 3 mm)
+  sketch step_plan on xy(2.1 mm) { outline = repeat(rect(3.4 mm, 5.4 mm), at: screw_at) }
+  bridge_step = cut(step_plan, depth: 1 mm)
+  sketch square_plan on xy(2.3 mm) { outline = repeat(rect(3.4 mm, 3.4 mm), at: screw_at) }
+  square_step = cut(square_plan, depth: 1 mm)
+  sketch screw_plan on xy(6 mm) { outline = repeat(circle(d: 3.4 mm), at: screw_at) }
+  screw_holes = cut(screw_plan, depth: 5 mm)
+
+  // Grooves that the lid clicks into
+  let groove = formula(is: polygon([[iy - 0.1 mm, rim - 3.6 mm], [iy + 0.55 mm, rim - 2.75 mm], [iy + 0.55 mm, rim - 2.38 mm], [iy - 0.1 mm, rim - 1.73 mm]]))
+  sketch click_plan on yz(-6.5 mm) { outline = groove() + mirror(groove(), across: y) }
+  click_left = cut(click_plan, depth: 8 mm)
+  sketch click_right_plan on yz(44.5 mm) { outline = groove() + mirror(groove(), across: y) }
+  click_right = cut(click_right_plan, depth: 9 mm)
+
+  // A reminder where the cable goes in, because the electrodes sit on skin
+  sketch power_plan on yz(hx + 1 mm) { outline = move(import("power.svg"), by: [-55 mm, -17 mm]) }
+  power_mark = cut(power_plan, depth: 1.5 mm)
+
+  // Room for the frame round the OLED
+  sketch oled_plan on xy(split_z) { outline = rect(31.8 mm, 2 * iy + 1 mm, center: [-31.8 mm, 0]) }
+  oled_room = cut(oled_plan, depth: 2 mm - line_h)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(origin: [0, 0, 0], z: [0, 0, -1])
+  frame holes = place(origin: [-hx + 5.2 mm, 12 mm, 1.9 mm], z: [0, 0, 1])
+}

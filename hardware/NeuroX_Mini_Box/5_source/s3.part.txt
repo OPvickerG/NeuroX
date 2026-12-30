@@ -1,0 +1,71 @@
+partdown 3
+part "ESP32-S3 board" {
+  // why: drawn from the maker's own drawing of the 28 mm wide board with two USB-C ports
+  material "FR-4" (density: 1850 kg/m3)
+  color "#17191d"
+  mass 11 g
+  bought
+  designation "ESP32-S3 N16R8 board, 44 pins, 2 x USB-C, 28 x 57 mm"
+  use base = part("base.part")
+  let ux = base.length / 2 - 1.4 mm
+  let z0 = base.board_z
+  let z1 = z0 + 1.6 mm
+
+  sketch board_plan on xy(z0) { outline = rect(57.15 mm, 27.94 mm, center: [ux - 28.575 mm, 0]) }
+  board = extrude(board_plan, 1.6 mm)
+  // The radio module. Its last 6 mm are the antenna, and stick out past the board
+  sketch module_plan on xy(z1 - 0.01 mm) { outline = rect(25.5 mm, 18 mm, center: [ux - 63.39 mm + 12.75 mm, 0]) }
+  module = extrude(module_plan, 0.81 mm)
+  sketch can_plan on xy(z1 + 0.7 mm) { outline = rect(17.6 mm, 15.8 mm, center: [ux - 63.39 mm + 15.6 mm, 0], corner: 0.8 mm) }
+  can = extrude(can_plan, 2.4 mm)
+  color can.top "#c9ccd1"
+  color can.sides "#aeb2b8"
+  // Two USB-C ports
+  sketch usb_plan on yz(ux + 0.4 mm) {
+    port = slot(from: [5.96 mm - 2.84 mm, z1 + 1.62 mm], to: [5.96 mm + 2.84 mm, z1 + 1.62 mm], width: 3.26 mm)
+    outline = port + mirror(port, across: y)
+  }
+  usb = extrude(usb_plan, 7.35 mm, down: true)
+  color usb.sides "#c3c6cb"
+  color usb.start "#c3c6cb"
+  sketch usb_hole_plan on yz(ux + 0.4 mm) {
+    mouth = slot(from: [5.96 mm - 2.84 mm, z1 + 1.62 mm], to: [5.96 mm + 2.84 mm, z1 + 1.62 mm], width: 2.6 mm)
+    tongue = rect(6.7 mm, 0.7 mm, center: [5.96 mm, z1 + 1.62 mm])
+    outline = mouth - tongue + mirror(mouth - tongue, across: y)
+  }
+  usb_mouths = cut(usb_hole_plan, depth: 5.6 mm)
+  // RST and BOOT
+  sketch switch_plan on xy(z1 - 0.01 mm) { outline = repeat(rect(3 mm, 3.9 mm), at: [[ux - 28.25 mm, 5.11 mm], [ux - 33.53 mm, 5.11 mm]]) }
+  switches = extrude(switch_plan, 1.71 mm)
+  color switches.end "#b9bdc3"
+  sketch cap_plan on xy(z1 + 1.6 mm) { outline = repeat(circle(d: 1.9 mm), at: [[ux - 28.25 mm, 5.11 mm], [ux - 33.53 mm, 5.11 mm]]) }
+  switch_caps = extrude(cap_plan, 0.9 mm)
+  color switch_caps.end "#33373d"
+  // The status light
+  sketch led_plan on xy(z1 - 0.01 mm) { outline = rect(5 mm, 5 mm, center: [ux - 18.4 mm, -5.18 mm]) }
+  led = extrude(led_plan, 1.61 mm)
+  color led.top "#f4f4f4"
+  color led.sides "#e7e7e7"
+  // Voltage regulator, USB chip and the larger small parts
+  sketch parts_plan on xy(z1 - 0.01 mm) {
+    regulator = rect(6.5 mm, 3.5 mm, center: [ux - 28.6 mm, -5 mm])
+    caps = repeat(rect(2.5 mm, 5.2 mm), at: [[ux - 33.9 mm, -4.6 mm], [ux - 23.4 mm, -4.6 mm]])
+    diodes = repeat(rect(3.4 mm, 1.6 mm), at: [[ux - 12.8 mm, -7.7 mm], [ux - 12.8 mm, -5.1 mm], [ux - 12.8 mm, -2.5 mm]])
+    chip = rect(3 mm, 3 mm, center: [ux - 13.2 mm, 6.4 mm])
+    outline = regulator + caps + diodes + chip
+  }
+  small_parts = extrude(parts_plan, 1.4 mm)
+  color small_parts.end "#2b2d31"
+  sketch lights_plan on xy(z1 - 0.01 mm) { outline = repeat(rect(1.6 mm, 0.8 mm), at: [[ux - 20.2 mm, 3.2 mm], [ux - 20.2 mm, 5.8 mm], [ux - 20.2 mm, 8.4 mm]]) }
+  small_lights = extrude(lights_plan, 0.7 mm)
+  color small_lights.end "#e9f2d8"
+  // Two rows of 22 pins, pointing down
+  sketch strip_plan on xy(z0) { outline = repeat(rect(55.88 mm, 2.5 mm), at: [[ux - 28.57 mm, 12.7 mm], [ux - 28.57 mm, -12.7 mm]]) }
+  strips = extrude(strip_plan, 2.5 mm, down: true)
+  sketch pin_plan on xy(z0 - 8.5 mm) { outline = repeat(rect(0.64 mm, 0.64 mm), at: grid(center: [ux - 28.57 mm, 0], count: [22, 2], step: [2.54 mm, 25.4 mm])) }
+  pins = extrude(pin_plan, 11.3 mm)
+  color pins.sides "#d9b45b"
+  color pins.end "#c9ccd1"
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

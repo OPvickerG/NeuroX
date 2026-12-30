@@ -1,0 +1,15 @@
+partdown 3
+part "Glowing O" {
+  // why: thin white plastic lets the S3's light through, so the O of NEUROX shows the status color
+  material "PLA"
+  // why: exactly the same white as the letters, so the print needs four filaments and not five
+  color "#f2f2f5"
+  made by print(walls: 3, infill: 100, supports: false, multicolor: true, piece: "lid")
+  or made by print(process: "SLS"), material "PA12"
+  use base = part("base.part")
+  use lid = part("lid.part")
+  let top = base.rim + lid.lid_t
+  sketch disc_plan on xy(top - 0.8 mm) { outline = circle(d: 7.6 mm, center: [35.2 mm, -5.18 mm]) }
+  disc = extrude(disc_plan, 0.8 mm)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

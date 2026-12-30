@@ -1,0 +1,16 @@
+partdown 3
+part "Screw M3 x 8" {
+  material "304 stainless"
+  color "#c9ccd1"
+  bought
+  param long = 8 mm "Length under the head"
+  designation "ISO 7380 M3 x 8, button head"
+  sketch head_plan on xz { half = path([0, 0], line([2.85 mm, 0]), line([2.85 mm, -0.3 mm]), arc([1.3 mm, -1.65 mm], through: [2.35 mm, -1.2 mm]), line([0, -1.65 mm])) }
+  head = revolve(head_plan, axis: y)
+  sketch shank_plan on xy(-0.1 mm) { outline = circle(d: 2.9 mm) }
+  shank = extrude(shank_plan, long + 0.1 mm)
+  tip = chamfer(edges(shank.end), 0.5 mm)
+  sketch socket_plan on xy(-0.65 mm) { outline = ngon(6, across: 2 mm) }
+  socket = cut(socket_plan, depth: 2 mm)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

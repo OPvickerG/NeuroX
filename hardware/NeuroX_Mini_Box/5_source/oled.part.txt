@@ -1,0 +1,41 @@
+partdown 3
+part "OLED 0.96 inch" {
+  // rough: these boards are 27.3 to 28 mm square. This one is 27.3 x 27.8 mm, the most common
+  material "FR-4" (density: 1850 kg/m3)
+  color "#17427e"
+  mass 6 g
+  bought
+  designation "OLED 0.96 inch, 128 x 64, I2C, 4 pins, SSD1306"
+  use base = part("base.part")
+  use lid = part("lid.part")
+  let ox = lid.oled_x
+  let front = base.rim + lid.lid_t - 1 mm
+
+  sketch board_plan on xy(front - 2.65 mm) {
+    board = rect(27.3 mm, 27.8 mm, center: [ox, 0], corner: 0.8 mm)
+    holes = repeat(circle(d: 2.2 mm), at: grid(center: [ox, 0], count: [2, 2], step: [23.3 mm, 23.8 mm]))
+    outline = board - holes
+  }
+  board = extrude(board_plan, 1.2 mm)
+  sketch glass_plan on xy(front - 1.46 mm) { outline = rect(26.7 mm, 19.26 mm, center: [ox, -0.73 mm]) }
+  glass = extrude(glass_plan, 1.42 mm)
+  color glass.top "#0a0b10"
+  color glass.sides "#1c2430"
+  // The part that lights up
+  sketch lit_plan on xy(front - 0.05 mm) { outline = rect(21.74 mm, 10.86 mm, center: [ox, 1.4 mm]) }
+  lit = extrude(lit_plan, 0.03 mm)
+  color lit.end "#0d1a2c"
+  // Small parts on the back
+  sketch back_plan on xy(front - 2.64 mm) { outline = repeat(rect(1.6 mm, 0.8 mm), at: grid(center: [ox, 3 mm], count: [5, 3], step: [3 mm, 2.4 mm])) }
+  small_parts = extrude(back_plan, 0.8 mm, down: true)
+  // Four pins: GND, VCC, SCL, SDA
+  sketch strip_plan on xy(front - 2.65 mm) { outline = rect(10.16 mm, 2.5 mm, center: [ox, 12.4 mm]) }
+  strip = extrude(strip_plan, 2.5 mm, down: true)
+  color strip.sides "#1d1f23"
+  color strip.end "#1d1f23"
+  sketch pin_plan on xy(front - 11.15 mm) { outline = repeat(rect(0.64 mm, 0.64 mm), at: row(from: [ox - 3.81 mm, 12.4 mm], to: [ox + 3.81 mm, 12.4 mm], count: 4)) }
+  pins = extrude(pin_plan, 11.2 mm)
+  color pins.sides "#d9b45b"
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
